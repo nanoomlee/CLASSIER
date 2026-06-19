@@ -3494,6 +3494,10 @@ int perturbations_solve(
     if (ppt->has_ncdmfft) {
 	  ppw->ncdmfft_fluid_trigger_tau_over_tau_k = ppr->ncdm_fluid_trigger_tau_over_tau_k;
       if (index_loop_ncdmfft>0) ppw->ncdm_fluid_approximation = 3.; 
+
+       if (k>ppr->kmin_ncdmfft){
+         for (int i = 0; i < pba->N_ncdm; i++) ppw->bigq_approx_done[i] = 0;
+       }
     }
 
     /* - if we have ncdmfft we need to modify the array of tau at which we want the quantities to be stored. 
