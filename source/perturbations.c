@@ -467,6 +467,8 @@ int perturbations_output_data(
           class_store_double(dataptr,tk[ppt->index_tp_delta_g],ppt->has_source_delta_g,storeidx);
           class_store_double(dataptr,tk[ppt->index_tp_delta_b],ppt->has_source_delta_b,storeidx);
           class_store_double(dataptr,tk[ppt->index_tp_delta_cdm],ppt->has_source_delta_cdm,storeidx);
+          class_store_double(dataptr,tk[ppt->index_tp_delta_ddm_d1],ppt->has_source_delta_ddm,storeidx);
+          class_store_double(dataptr,tk[ppt->index_tp_delta_ddm_d2],ppt->has_source_delta_ddm,storeidx);
           class_store_double(dataptr,tk[ppt->index_tp_delta_idm],ppt->has_source_delta_idm,storeidx);
           class_store_double(dataptr,tk[ppt->index_tp_delta_fld],ppt->has_source_delta_fld,storeidx);
           class_store_double(dataptr,tk[ppt->index_tp_delta_ur],ppt->has_source_delta_ur,storeidx);
@@ -517,6 +519,8 @@ int perturbations_output_data(
 
         /* rescale and reorder the matter transfer functions following the CMBFAST/CAMB convention */
         class_store_double_or_default(dataptr,-tk[ppt->index_tp_delta_cdm]/k2,ppt->has_source_delta_cdm,storeidx,0.0);
+        class_store_double_or_default(dataptr,-tk[ppt->index_tp_delta_ddm_d1]/k2,ppt->has_source_delta_ddm,storeidx,0.0);
+        class_store_double_or_default(dataptr,-tk[ppt->index_tp_delta_ddm_d2]/k2,ppt->has_source_delta_ddm,storeidx,0.0);
         class_store_double_or_default(dataptr,-tk[ppt->index_tp_delta_b]/k2,ppt->has_source_delta_b,storeidx,0.0);
         class_store_double_or_default(dataptr,-tk[ppt->index_tp_delta_g]/k2,ppt->has_source_delta_g,storeidx,0.0);
         class_store_double_or_default(dataptr,-tk[ppt->index_tp_delta_ur]/k2,ppt->has_source_delta_ur,storeidx,0.0);
@@ -555,6 +559,8 @@ int perturbations_output_titles(
       class_store_columntitle(titles,"d_g",_TRUE_);
       class_store_columntitle(titles,"d_b",_TRUE_);
       class_store_columntitle(titles,"d_cdm",pba->has_cdm);
+      class_store_columntitle(titles,"d_ddm_d1",pba->has_ddm);
+      class_store_columntitle(titles,"d_ddm_d2",pba->has_ddm);
       class_store_columntitle(titles,"d_idm",pba->has_idm);
       class_store_columntitle(titles,"d_fld",pba->has_fld);
       class_store_columntitle(titles,"d_ur",pba->has_ur);
@@ -605,6 +611,8 @@ int perturbations_output_titles(
 
     class_store_columntitle(titles,"k (h/Mpc)",_TRUE_);
     class_store_columntitle(titles,"-T_cdm/k2",_TRUE_);
+    class_store_columntitle(titles,"-T_ddm_d1/k2",_TRUE_);
+    class_store_columntitle(titles,"-T_ddm_d2/k2",_TRUE_);
     class_store_columntitle(titles,"-T_b/k2",_TRUE_);
     class_store_columntitle(titles,"-T_g/k2",_TRUE_);
     class_store_columntitle(titles,"-T_ur/k2",_TRUE_);
@@ -1228,7 +1236,6 @@ int perturbations_free(
 	free(ppt->d2j_array);
   }
    
-
   return _SUCCESS_;
 
 }
@@ -1318,6 +1325,7 @@ int perturbations_indices(
   ppt->has_source_delta_cdm = _FALSE_;
   ppt->has_source_delta_idm = _FALSE_;
   ppt->has_source_delta_dcdm = _FALSE_;
+  ppt->has_source_delta_ddm = _FALSE_;
   ppt->has_source_delta_fld = _FALSE_;
   ppt->has_source_delta_scf = _FALSE_;
   ppt->has_source_delta_dr = _FALSE_;
@@ -1429,6 +1437,8 @@ int perturbations_indices(
           ppt->has_source_delta_idm = _TRUE_;
         if (pba->has_dcdm == _TRUE_)
           ppt->has_source_delta_dcdm = _TRUE_;
+        if (pba->has_ddm == _TRUE_)
+          ppt->has_source_delta_ddm = _TRUE_;
         if (pba->has_fld == _TRUE_)
           ppt->has_source_delta_fld = _TRUE_;
         if (pba->has_scf == _TRUE_)
@@ -1526,46 +1536,48 @@ int perturbations_indices(
       }
 
       index_type = index_type_common;
-      class_define_index(ppt->index_tp_t0,         ppt->has_source_t,         index_type,1);
-      class_define_index(ppt->index_tp_t1,         ppt->has_source_t,         index_type,1);
-      class_define_index(ppt->index_tp_delta_m,    ppt->has_source_delta_m,   index_type,1);
-      class_define_index(ppt->index_tp_delta_cb,   ppt->has_source_delta_cb,  index_type,1);
-      class_define_index(ppt->index_tp_delta_tot,  ppt->has_source_delta_tot, index_type,1);
-      class_define_index(ppt->index_tp_delta_g,    ppt->has_source_delta_g,   index_type,1);
-      class_define_index(ppt->index_tp_delta_b,    ppt->has_source_delta_b,   index_type,1);
-      class_define_index(ppt->index_tp_delta_cdm,  ppt->has_source_delta_cdm, index_type,1);
-      class_define_index(ppt->index_tp_delta_idm,  ppt->has_source_delta_idm, index_type,1);
-      class_define_index(ppt->index_tp_delta_dcdm, ppt->has_source_delta_dcdm,index_type,1);
-      class_define_index(ppt->index_tp_delta_fld,  ppt->has_source_delta_fld, index_type,1);
-      class_define_index(ppt->index_tp_delta_scf,  ppt->has_source_delta_scf, index_type,1);
-      class_define_index(ppt->index_tp_delta_dr,   ppt->has_source_delta_dr,  index_type,1);
-      class_define_index(ppt->index_tp_delta_ur,   ppt->has_source_delta_ur,  index_type,1);
-      class_define_index(ppt->index_tp_delta_idr,  ppt->has_source_delta_idr, index_type,1);
-      class_define_index(ppt->index_tp_delta_ncdm1,ppt->has_source_delta_ncdm,index_type,pba->N_ncdm);
-      class_define_index(ppt->index_tp_theta_m,    ppt->has_source_theta_m,   index_type,1);
-      class_define_index(ppt->index_tp_theta_cb,   ppt->has_source_theta_cb,  index_type,1);
-      class_define_index(ppt->index_tp_theta_tot,  ppt->has_source_theta_tot, index_type,1);
-      class_define_index(ppt->index_tp_theta_g,    ppt->has_source_theta_g,   index_type,1);
-      class_define_index(ppt->index_tp_theta_b,    ppt->has_source_theta_b,   index_type,1);
-      class_define_index(ppt->index_tp_theta_cdm,  ppt->has_source_theta_cdm, index_type,1);
-      class_define_index(ppt->index_tp_theta_idm,  ppt->has_source_theta_idm, index_type,1);
-      class_define_index(ppt->index_tp_theta_dcdm, ppt->has_source_theta_dcdm,index_type,1);
-      class_define_index(ppt->index_tp_theta_fld,  ppt->has_source_theta_fld, index_type,1);
-      class_define_index(ppt->index_tp_theta_scf,  ppt->has_source_theta_scf, index_type,1);
-      class_define_index(ppt->index_tp_theta_dr,   ppt->has_source_theta_dr,  index_type,1);
-      class_define_index(ppt->index_tp_theta_ur,   ppt->has_source_theta_ur,  index_type,1);
-      class_define_index(ppt->index_tp_theta_idr,  ppt->has_source_theta_idr, index_type,1);
-      class_define_index(ppt->index_tp_theta_ncdm1,ppt->has_source_theta_ncdm,index_type,pba->N_ncdm);
-      class_define_index(ppt->index_tp_phi,        ppt->has_source_phi,       index_type,1);
-      class_define_index(ppt->index_tp_phi_prime,  ppt->has_source_phi_prime, index_type,1);
-      class_define_index(ppt->index_tp_phi_plus_psi,ppt->has_source_phi_plus_psi,index_type,1);
-      class_define_index(ppt->index_tp_psi,        ppt->has_source_psi,       index_type,1);
-      class_define_index(ppt->index_tp_h,          ppt->has_source_h,         index_type,1);
-      class_define_index(ppt->index_tp_h_prime,    ppt->has_source_h_prime,   index_type,1);
-      class_define_index(ppt->index_tp_eta,        ppt->has_source_eta,       index_type,1);
-      class_define_index(ppt->index_tp_eta_prime,  ppt->has_source_eta_prime, index_type,1);
-      class_define_index(ppt->index_tp_H_T_Nb_prime,ppt->has_source_H_T_Nb_prime,index_type,1);
-      class_define_index(ppt->index_tp_k2gamma_Nb, ppt->has_source_k2gamma_Nb,index_type,1);
+      class_define_index(ppt->index_tp_t0,            ppt->has_source_t,         index_type,1);
+      class_define_index(ppt->index_tp_t1,            ppt->has_source_t,         index_type,1);
+      class_define_index(ppt->index_tp_delta_m,       ppt->has_source_delta_m,   index_type,1);
+      class_define_index(ppt->index_tp_delta_cb,      ppt->has_source_delta_cb,  index_type,1);
+      class_define_index(ppt->index_tp_delta_tot,     ppt->has_source_delta_tot, index_type,1);
+      class_define_index(ppt->index_tp_delta_g,       ppt->has_source_delta_g,   index_type,1);
+      class_define_index(ppt->index_tp_delta_b,       ppt->has_source_delta_b,   index_type,1);
+      class_define_index(ppt->index_tp_delta_cdm,     ppt->has_source_delta_cdm, index_type,1);
+      class_define_index(ppt->index_tp_delta_ddm_d1,  ppt->has_source_delta_ddm, index_type,1);
+      class_define_index(ppt->index_tp_delta_ddm_d2,  ppt->has_source_delta_ddm, index_type,1);
+      class_define_index(ppt->index_tp_delta_idm,     ppt->has_source_delta_idm, index_type,1);
+      class_define_index(ppt->index_tp_delta_dcdm,    ppt->has_source_delta_dcdm,index_type,1);
+      class_define_index(ppt->index_tp_delta_fld,     ppt->has_source_delta_fld, index_type,1);
+      class_define_index(ppt->index_tp_delta_scf,     ppt->has_source_delta_scf, index_type,1);
+      class_define_index(ppt->index_tp_delta_dr,      ppt->has_source_delta_dr,  index_type,1);
+      class_define_index(ppt->index_tp_delta_ur,      ppt->has_source_delta_ur,  index_type,1);
+      class_define_index(ppt->index_tp_delta_idr,     ppt->has_source_delta_idr, index_type,1);
+      class_define_index(ppt->index_tp_delta_ncdm1,   ppt->has_source_delta_ncdm,index_type,pba->N_ncdm);
+      class_define_index(ppt->index_tp_theta_m,       ppt->has_source_theta_m,   index_type,1);
+      class_define_index(ppt->index_tp_theta_cb,      ppt->has_source_theta_cb,  index_type,1);
+      class_define_index(ppt->index_tp_theta_tot,     ppt->has_source_theta_tot, index_type,1);
+      class_define_index(ppt->index_tp_theta_g,       ppt->has_source_theta_g,   index_type,1);
+      class_define_index(ppt->index_tp_theta_b,       ppt->has_source_theta_b,   index_type,1);
+      class_define_index(ppt->index_tp_theta_cdm,     ppt->has_source_theta_cdm, index_type,1);
+      class_define_index(ppt->index_tp_theta_idm,     ppt->has_source_theta_idm, index_type,1);
+      class_define_index(ppt->index_tp_theta_dcdm,    ppt->has_source_theta_dcdm,index_type,1);
+      class_define_index(ppt->index_tp_theta_fld,     ppt->has_source_theta_fld, index_type,1);
+      class_define_index(ppt->index_tp_theta_scf,     ppt->has_source_theta_scf, index_type,1);
+      class_define_index(ppt->index_tp_theta_dr,      ppt->has_source_theta_dr,  index_type,1);
+      class_define_index(ppt->index_tp_theta_ur,      ppt->has_source_theta_ur,  index_type,1);
+      class_define_index(ppt->index_tp_theta_idr,     ppt->has_source_theta_idr, index_type,1);
+      class_define_index(ppt->index_tp_theta_ncdm1,   ppt->has_source_theta_ncdm,index_type,pba->N_ncdm);
+      class_define_index(ppt->index_tp_phi,           ppt->has_source_phi,       index_type,1);
+      class_define_index(ppt->index_tp_phi_prime,     ppt->has_source_phi_prime, index_type,1);
+      class_define_index(ppt->index_tp_phi_plus_psi,  ppt->has_source_phi_plus_psi,index_type,1);
+      class_define_index(ppt->index_tp_psi,           ppt->has_source_psi,       index_type,1);
+      class_define_index(ppt->index_tp_h,             ppt->has_source_h,         index_type,1);
+      class_define_index(ppt->index_tp_h_prime,       ppt->has_source_h_prime,   index_type,1);
+      class_define_index(ppt->index_tp_eta,           ppt->has_source_eta,       index_type,1);
+      class_define_index(ppt->index_tp_eta_prime,     ppt->has_source_eta_prime, index_type,1);
+      class_define_index(ppt->index_tp_H_T_Nb_prime,  ppt->has_source_H_T_Nb_prime,index_type,1);
+      class_define_index(ppt->index_tp_k2gamma_Nb,    ppt->has_source_k2gamma_Nb,index_type,1);
       ppt->tp_size[index_md] = index_type;
 
       class_test(index_type == 0,
@@ -2062,7 +2074,7 @@ int perturbations_timesampling_for_sources(
   ppt->tau_sampling[counter] = pba->conformal_age;
 
   /** - if we use the ncdmfft acceleration we need to find an additional timesampling */
-  if (ppt->has_ncdmfft) {
+  if ((ppt->has_ncdmfft) || (pba->has_ddm)){
 
     class_call(background_at_tau(pba,
                                  pba->conformal_age,
@@ -2152,7 +2164,7 @@ int perturbations_timesampling_for_sources(
       ppt->w8_G2[i][0] = 0.; ppt->w8_G2[i][N_G2_kbin-1] = 0.;
 
       char file2[200];
-      sprintf(file2, "GL/GL_%d.dat",N_G2_kbin);
+      sprintf(file2, "ncdmfft/GL_%d.dat",N_G2_kbin);
       FILE *fout2;
       fout2 = fopen(file2, "a");
       for (int j = 0; j < N_G2_kbin; j++) fprintf(fout2,"%.12e %.12e\n", ppt->xi_G2[i][j], ppt->w8_G2[i][j]);
@@ -2168,18 +2180,20 @@ int perturbations_timesampling_for_sources(
       fclose(fA);
 
 	  for (int j=0;j<N_G2_kbin;j++) ppt->xi_G2[i][j] = (ppt->xi_G2[i][j]+1.)/2.*_PI_;
-    
     }
+
+    ppt->has_ddm = pba->has_ddm;
 
     ppt->N_G1_freq_max = (int) (ceil(ppr->N_G1*fmax(2.,chi_today_qmax*k_max/ppr->xi_m)));
 	
     int dim = 1, ier;
 	ppt->ntrans = ppr->N_ell*ppr->N_type;
     int64_t Ns1[] = {ppr->N_G1}, Ns2[] = {ppr->N_G2},Ns2_freq[] = {ppt->N_G2_freq_max}, Ns3[] = {ppt->N_G1_freq_max};
-	class_alloc(ppt->list_r2c_plans_ncdmfinufft_G1, number_of_threads * sizeof(finufft_plan), ppt->error_message);
-    class_alloc(ppt->list_c2r_plans_ncdmfinufft_G1, number_of_threads * sizeof(finufft_plan), ppt->error_message);
-	class_alloc(ppt->list_r2c_plans_ncdmfinufft_G2, number_of_threads * sizeof(finufft_plan), ppt->error_message);
-    class_alloc(ppt->list_c2r_plans_ncdmfinufft_G2, number_of_threads * sizeof(finufft_plan), ppt->error_message);
+	class_alloc(ppt->list_r2c_plans_finufft_short, number_of_threads * sizeof(finufft_plan), ppt->error_message);
+    class_alloc(ppt->list_c2r_plans_finufft_short, number_of_threads * sizeof(finufft_plan), ppt->error_message);
+	class_alloc(ppt->list_r2c_plans_finufft_long, number_of_threads * sizeof(finufft_plan), ppt->error_message);
+    class_alloc(ppt->list_c2r_plans_finufft_long, number_of_threads * sizeof(finufft_plan), ppt->error_message);
+
 
     // create the fft plans for all threads here:
     for (int index_thread = 0; index_thread<number_of_threads; index_thread++) {
@@ -2190,22 +2204,21 @@ int perturbations_timesampling_for_sources(
 
       finufft_plan r2c_plan_G1;
       finufft_plan c2r_plan_G1_tau;
-      ppt->list_r2c_plans_ncdmfinufft_G1[index_thread] = r2c_plan_G1;
-      ppt->list_c2r_plans_ncdmfinufft_G1[index_thread] = c2r_plan_G1_tau;
-	  ier = finufft_makeplan(3, dim, Ns1, 1, ppr->N_type, 1e-6, &ppt->list_r2c_plans_ncdmfinufft_G1[index_thread], &opts);
-      ier = finufft_makeplan(3, dim, Ns3, -1, ppr->N_ell, 1e-6, &ppt->list_c2r_plans_ncdmfinufft_G1[index_thread], &opts);
+      ppt->list_r2c_plans_finufft_short[index_thread] = r2c_plan_G1;
+      ppt->list_c2r_plans_finufft_short[index_thread] = c2r_plan_G1_tau;
+	  ier = finufft_makeplan(3, dim, Ns1, 1, ppr->N_type, 1e-6, &ppt->list_r2c_plans_finufft_short[index_thread], &opts);
+      ier = finufft_makeplan(3, dim, Ns3, -1, ppr->N_ell, 1e-6, &ppt->list_c2r_plans_finufft_short[index_thread], &opts);
 
       finufft_plan r2c_plan_G2;
       finufft_plan c2r_plan_G2_tau;
-      ppt->list_r2c_plans_ncdmfinufft_G2[index_thread] = r2c_plan_G2;
-      ppt->list_c2r_plans_ncdmfinufft_G2[index_thread] = c2r_plan_G2_tau;
-      ier = finufft_makeplan(3, dim, Ns2, 1, ppr->N_type, 1e-6, &ppt->list_r2c_plans_ncdmfinufft_G2[index_thread], &opts);
-      ier = finufft_makeplan(3, dim, Ns2_freq, -1, ppr->N_ell, 1e-6, &ppt->list_c2r_plans_ncdmfinufft_G2[index_thread], &opts);
+      ppt->list_r2c_plans_finufft_long[index_thread] = r2c_plan_G2;
+      ppt->list_c2r_plans_finufft_long[index_thread] = c2r_plan_G2_tau;
+      ier = finufft_makeplan(3, dim, Ns2, 1, ppr->N_type, 1e-6, &ppt->list_r2c_plans_finufft_long[index_thread], &opts);
+      ier = finufft_makeplan(3, dim, Ns2_freq, -1, ppr->N_ell, 1e-6, &ppt->list_c2r_plans_finufft_long[index_thread], &opts);
 
     }
-  
   }
-  
+
 
   free(pvecback);
   free(pvecthermo);
@@ -2976,6 +2989,69 @@ int perturbations_workspace_init(
   int index_mt=0;
   int index_ap;
   int l;
+        
+  if (ppt->has_ddm){ 
+    ErrorMsg em;
+    int last_index = 0;
+    int N_q_background = pba->index_q_max_ddm_bg - pba->index_q_min_ddm_bg + 1;
+    double df0dlnq,q;
+
+    if (pba->epsilon_d1==pba->epsilon_d2) ppw->N_d_ddm = 1;
+	else ppw->N_d_ddm = 2;
+
+    ppw->N_q_ddm_lin = pba->N_q_ddm_lin;
+    ppw->N_q_ddm_log = pba->N_q_ddm_log;
+
+    for (int i=0;i<ppw->N_q_ddm_lin;i++){
+      q = pba->q_ddm_lin[i];
+      if ((q<pba->q_ddm_bg[pba->index_q_min_ddm_bg])||(q>pba->q_ddm_bg[pba->index_q_max_ddm_bg])) df0dlnq = 0.;
+      else{
+        class_call(array_interpolate_linear(pba->q_ddm_bg + pba->index_q_min_ddm_bg,
+                                            N_q_background,
+                                            pba->df0dlnq_ddm_bg + pba->index_q_min_ddm_bg,
+                                            1, q, &last_index, &df0dlnq, 1, em),
+                   ppt->error_message, ppt->error_message);
+        pba->df0dlnq_ddm_lin[i] = df0dlnq;
+        pba->index_q_max_ddm_lin = i;
+      }
+    }
+	int idx_qmax = pba->index_q_max_ddm_lin;
+	double q_current = pba->q_ddm_lin[idx_qmax];
+    double df0dlnq_current = fabs(pba->df0dlnq_ddm_lin[idx_qmax]);
+	double q_prev = (pba->q_ddm_lin[idx_qmax] + pba->q_ddm_lin[idx_qmax-1])/2.;
+    double df0dlnq_prev;
+    class_call(array_interpolate_linear(pba->q_ddm_bg + pba->index_q_min_ddm_bg,
+                                        N_q_background,
+                                        pba->df0dlnq_ddm_bg + pba->index_q_min_ddm_bg,
+                                        1, q_prev, &last_index, &df0dlnq_prev, 1, em),
+               ppt->error_message, ppt->error_message);
+    df0dlnq_prev = fabs(df0dlnq_prev);
+    double slope = log(df0dlnq_current/df0dlnq_prev) / log(q_current/q_prev);
+
+    for (int i=idx_qmax+1;i<ppw->N_q_ddm_lin;i++){
+	  if ((pba->a_ddm_q_lin[i]>pba->a_ddm_q_lin[i-1]) && (pba->a_ddm_q_lin[i]<1)){
+        q = pba->q_ddm_lin[i];
+        pba->df0dlnq_ddm_lin[i] = -exp( log(df0dlnq_current) + slope*log(q/q_current));
+        pba->index_q_max_ddm_lin = i;
+      }
+    }
+
+    if (pba->N_q_ddm_log>0){ 
+      for (int i=0;i<ppw->N_q_ddm_log;i++){
+        q = pba->q_ddm_log[i];
+        if ((q<pba->q_ddm_bg[pba->index_q_min_ddm_bg])||(q>pba->q_ddm_bg[pba->index_q_max_ddm_bg])) df0dlnq = 0.;
+        else{
+          class_call(array_interpolate_linear(pba->q_ddm_bg + pba->index_q_min_ddm_bg,
+                                              N_q_background,
+                                              pba->df0dlnq_ddm_bg + pba->index_q_min_ddm_bg,
+                                              1, q, &last_index, &df0dlnq, 1, em),
+                     ppt->error_message, ppt->error_message);
+          pba->df0dlnq_ddm_log[i] = df0dlnq;
+          pba->index_q_max_ddm_log = i;
+        }
+      }
+	}
+  }
 
   // copy ncdm into workspace. It may be altered for ncdmfft.
   ppw->has_ncdm_psi_evolution = pba->has_ncdm;
@@ -3162,14 +3238,12 @@ int perturbations_workspace_init(
   thread=omp_get_thread_num();
 #endif
     
-    ppw->r2c_plan_ncdmfinufft_G1 = ppt->list_r2c_plans_ncdmfinufft_G1[thread]; 
-    ppw->c2r_plan_ncdmfinufft_G1 = ppt->list_c2r_plans_ncdmfinufft_G1[thread]; 
-    ppw->r2c_plan_ncdmfinufft_G2 = ppt->list_r2c_plans_ncdmfinufft_G2[thread];
-    ppw->c2r_plan_ncdmfinufft_G2 = ppt->list_c2r_plans_ncdmfinufft_G2[thread];
+    ppw->r2c_plan_finufft_short = ppt->list_r2c_plans_finufft_short[thread]; 
+    ppw->c2r_plan_finufft_short = ppt->list_c2r_plans_finufft_short[thread]; 
+    ppw->r2c_plan_finufft_long = ppt->list_r2c_plans_finufft_long[thread];
+    ppw->c2r_plan_finufft_long = ppt->list_c2r_plans_finufft_long[thread];
     
   }
-  /** - k dependent ncdmfft quantities are allocated in the function 'perturbation_workspace_fill_ncdmfft'
-   *  since array length varies for different k */
 
   return _SUCCESS_;
 }
@@ -3209,13 +3283,23 @@ int perturbations_workspace_free (
   }
 
   if (ppt->has_ncdmfft == _TRUE_) {
+	for (int ell = 0; ell < 3; ell++) {
+      free(ppw->fft_kernels_ncdmfft_G1[0][ell]);
+      free(ppw->fft_kernels_ncdmfft_G1[1][ell]);
+      free(ppw->fft_kernels_ncdmfft_G2[0][ell]);
+      free(ppw->fft_kernels_ncdmfft_G2[1][ell]);
+    }
+    free(ppw->fft_kernels_ncdmfft_G1[0]);
+    free(ppw->fft_kernels_ncdmfft_G1[1]);
+    free(ppw->fft_kernels_ncdmfft_G2[0]);
+    free(ppw->fft_kernels_ncdmfft_G2[1]);
     free(ppw->fft_kernels_ncdmfft_G1);
     free(ppw->fft_kernels_ncdmfft_G2);
 
-	finufft_destroy(ppw->r2c_plan_ncdmfinufft_G1); 
-	finufft_destroy(ppw->c2r_plan_ncdmfinufft_G1); 
-	finufft_destroy(ppw->r2c_plan_ncdmfinufft_G2); 
-	finufft_destroy(ppw->c2r_plan_ncdmfinufft_G2); 
+	finufft_destroy(ppw->r2c_plan_finufft_short); 
+	finufft_destroy(ppw->c2r_plan_finufft_short); 
+	finufft_destroy(ppw->r2c_plan_finufft_long); 
+	finufft_destroy(ppw->c2r_plan_finufft_long); 
 	free(ppw->xi_max_qbin);
 	free(ppw->xi_star_qbin);
   }
@@ -3458,29 +3542,57 @@ int perturbations_solve(
   }
 
   tau = tau_mid;
+  if (pba->has_ddm) {
+    double tau_q_min = pba->conformal_age;
+    for (int i = 0; i < pba->N_q_ddm_lin; i++) {
+      if (pba->tau_ddm_q_lin[i]>0) tau_q_min = fmin(tau_q_min,pba->tau_ddm_q_lin[i]);
+    }
+    tau = fmin(tau_q_min*0.99,tau);
+  }
 
   // Determine if we want to do ncdmfft calculations
-  //if ((ppt->has_ncdmfft==_TRUE_) && (k*pba->conformal_age > ppr->l_max_ncdmfft)){
-  if (ppt->has_ncdmfft==_TRUE_){
-    if (k>ppr->kmin_ncdmfft){
-     class_call(perturbation_workspace_fill_ncdmfft(ppr,
-                                          pba,
-                                          ppt,
-                                          ppw,
-                                          k,
-                                          tau),
-                ppt->error_message,
-                ppt->error_message);
+  if ((ppt->has_ncdmfft) || (pba->has_ddm)){
+
+    class_call(perturbation_workspace_fill_fft(ppr,
+                                               pba,
+                                               ppt,
+                                               ppw,
+                                               k,
+                                               tau),
+               ppt->error_message,
+               ppt->error_message);
+
+    if (ppt->has_ncdmfft==_TRUE_){
+      if (k>ppr->kmin_ncdmfft){
+
+        class_call(perturbation_workspace_fill_ncdmfft(ppr,
+                                                       pba,
+                                                       ppt,
+                                                       ppw,
+                                                       k,
+                                                       tau),
+                   ppt->error_message,
+                   ppt->error_message);
+
+        ppw->ncdm_fluid_approximation = ppr->ncdm_fluid_approximation;
+      }
+      else{
+        ppw->N_loops_ncdmfft = 1;
+        //ppw->ncdm_fluid_approximation = 3.;
+        ppw->ncdm_fluid_approximation = 2.;
+      }
+    }
+    else {
+      ppw->N_loops_ncdmfft = 1;
       ppw->ncdm_fluid_approximation = ppr->ncdm_fluid_approximation;
     }
-    else{
-      ppw->N_loops_ncdmfft = 1;
-      ppw->ncdm_fluid_approximation = 3.;
+	
+    if (pba->has_ddm){
+      class_call(perturbation_workspace_fill_ddmfft(ppr,pba,ppt,ppw,k),
+                 ppt->error_message,
+                 ppt->error_message);
+      ppw->N_loops_ncdmfft = ppr->N_loops_ncdmfft+1;
     }
-  }
-  else {
-    ppw->N_loops_ncdmfft = 1;
-    ppw->ncdm_fluid_approximation = ppr->ncdm_fluid_approximation;
   }
 
   /** - in the ncdmfft method, this is the beginning of the preliminary iteration. */
@@ -3488,7 +3600,7 @@ int perturbations_solve(
  
   for (index_loop_ncdmfft=0; index_loop_ncdmfft<ppw->N_loops_ncdmfft; index_loop_ncdmfft++) {
     t_evolv = omp_get_wtime();    
-    
+    //printf("%e %d %d %d\n",k,index_loop_ncdmfft, ppw->N_loops_ncdmfft, ppw->ncdm_fluid_approximation); 
 	/* - update loop index */
     ppw->index_loop_ncdmfft = index_loop_ncdmfft;
 	ppw->ncdm_fluid_trigger_tau_over_tau_k = ppr->ncdm_fluid_trigger_tau_over_tau_k;
@@ -3497,9 +3609,10 @@ int perturbations_solve(
 	  ppw->ncdmfft_fluid_trigger_tau_over_tau_k = ppr->ncdm_fluid_trigger_tau_over_tau_k;
       if (index_loop_ncdmfft>0) ppw->ncdm_fluid_approximation = 3.; 
 
-       if (k>ppr->kmin_ncdmfft){
-         for (int i = 0; i < pba->N_ncdm; i++) ppw->bigq_approx_done[i] = 0;
-       }
+      if (k>ppr->kmin_ncdmfft){
+        for (int i = 0; i < pba->N_ncdm; i++) ppw->bigq_approx_done[i] = 0;
+      }
+    
     }
 
     /* - if we have ncdmfft we need to modify the array of tau at which we want the quantities to be stored. 
@@ -3621,8 +3734,10 @@ int perturbations_solve(
       }
       else {
         /* turn off ncdm_psi_evolution for all other loops */
-        ppw->has_ncdm_psi_evolution = _FALSE_; 
+		if (k>ppr->kmin_ncdmfft)
+           ppw->has_ncdm_psi_evolution = _FALSE_; 
       }
+//if (k==0.0001) printf("%e %d %d %d %d %e %e\n",k,index_loop_ncdmfft, index_interval, interval_number, ppw->has_ncdm_psi_evolution,interval_limit[index_interval],interval_limit[index_interval+1]); 
       class_call(perturbations_vector_init(ppr,
                                            pba,
                                            pth,
@@ -3648,7 +3763,6 @@ int perturbations_solve(
           if (k>ppr->kmin_ncdmfft)  generic_evolver = evolver_ndf15;
 		  else generic_evolver = evolver_rk;
 	  }
-	  
       class_call(generic_evolver(perturbations_derivs,
                                  interval_limit[index_interval],
                                  interval_limit[index_interval+1],
@@ -3673,28 +3787,173 @@ int perturbations_solve(
     // if we are the the second to last loop we store the metric perturbations to be reused in the next classy call
 
     /* - calculate ncdm psi if we have ncdmfft and are not in the final loop */
-    double t_calc_psi=0.;
-    if (ppw->N_loops_ncdmfft - index_loop_ncdmfft>1) { 
+    double t_calc_psi=0., t_calc_ddm=0.;
+    if (ppw->N_loops_ncdmfft - index_loop_ncdmfft>1) {
 
-      double cstart = omp_get_wtime();    
-      class_call(perturbations_calculate_psi_ncdmfft( ppr,
-                                        pba,
-                                        ppt,
-                                        ppw,
-                                        k),
-                ppt->error_message,
-                ppt->error_message);
-      double cstop = omp_get_wtime();    
-	  t_calc_psi = cstop - cstart;
-      if (ppt->perturbations_verbose==3) printf("Calc psi %f seconds %e mode\n\n", (float)(cstop - cstart), k);
+      class_call(array_spline_table_lines(ppw->a_ncdmfft,
+                                          ppw->tau_ncdmfft_size,
+                                          ppw->h_prime_ncdmfft,
+                                          1,
+                                          ppw->h_prime_ncdmfft_spline,
+                                          _SPLINE_EST_DERIV_,
+                                          ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);
 
+      class_call(array_derive_spline(ppw->a_ncdmfft,
+                                     ppw->tau_ncdmfft_size,
+                                     ppw->h_prime_ncdmfft,
+                                     ppw->h_prime_ncdmfft_spline,
+                                     1,
+                                     0,
+                                     ppw->tau_ncdmfft_size,
+                                     ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);  
+ 
+      class_call(array_spline_table_lines(ppw->a_ncdmfft,
+                                          ppw->tau_ncdmfft_size,
+                                          ppw->h_prime_prime_ncdmfft,
+                                          1,
+                                          ppw->h_prime_prime_ncdmfft_spline,
+                                          _SPLINE_EST_DERIV_,
+                                          ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);
+
+      class_call(array_derive_spline(ppw->a_ncdmfft,
+                                     ppw->tau_ncdmfft_size,
+                                     ppw->h_prime_prime_ncdmfft,
+                                     ppw->h_prime_prime_ncdmfft_spline,
+                                     1,
+                                     0,
+                                     ppw->tau_ncdmfft_size,
+                                     ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);  
+ 
+      class_call(array_spline_table_lines(ppw->a_ncdmfft,
+                                          ppw->tau_ncdmfft_size,
+                                          ppw->eta_prime_ncdmfft,
+                                          1,
+                                          ppw->eta_prime_ncdmfft_spline,
+                                          _SPLINE_EST_DERIV_,
+                                          ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);
+
+      class_call(array_derive_spline(ppw->a_ncdmfft,
+                                     ppw->tau_ncdmfft_size,
+                                     ppw->eta_prime_ncdmfft,
+                                     ppw->eta_prime_ncdmfft_spline,
+                                     1,
+                                     0,
+                                     ppw->tau_ncdmfft_size,
+                                     ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);  
+ 
+      class_call(array_spline_table_lines(ppw->a_ncdmfft,
+                                          ppw->tau_ncdmfft_size,
+                                          ppw->eta_prime_prime_ncdmfft,
+                                          1,
+                                          ppw->eta_prime_prime_ncdmfft_spline,
+                                          _SPLINE_EST_DERIV_,
+                                          ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);
+
+      class_call(array_derive_spline(ppw->a_ncdmfft,
+                                     ppw->tau_ncdmfft_size,
+                                     ppw->eta_prime_prime_ncdmfft,
+                                     ppw->eta_prime_prime_ncdmfft_spline,
+                                     1,
+                                     0,
+                                     ppw->tau_ncdmfft_size,
+                                     ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);  
+  
+      class_call(array_spline_table_lines(ppw->a_ncdmfft,
+                                          ppw->tau_ncdmfft_size,
+                                          ppw->Hubble_ncdmfft,
+                                          1,
+                                          ppw->Hubble_ncdmfft_spline,
+                                          _SPLINE_EST_DERIV_,
+                                          ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);
+
+      class_call(array_derive_spline(ppw->a_ncdmfft,
+                                     ppw->tau_ncdmfft_size,
+                                     ppw->Hubble_ncdmfft,
+                                     ppw->Hubble_ncdmfft_spline,
+                                     1,
+                                     0,
+                                     ppw->tau_ncdmfft_size,
+                                     ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);  
+                          
+	  if (pba->has_ddm == _TRUE_) {
+ 
+        class_call(array_spline_table_lines(ppw->a_ncdmfft,
+                                            ppw->tau_ncdmfft_size,
+                                            ppw->delta_chi_ddmfft,
+                                            1,
+                                            ppw->delta_chi_ddmfft_spline,
+                                            _SPLINE_EST_DERIV_,
+                                            ppt->error_message),
+                   ppt->error_message,
+                   ppt->error_message);
+
+        class_call(array_derive_spline(ppw->a_ncdmfft,
+                                       ppw->tau_ncdmfft_size,
+                                       ppw->delta_chi_ddmfft,
+                                       ppw->delta_chi_ddmfft_spline,
+                                       1,
+                                       0,
+                                       ppw->tau_ncdmfft_size,
+                                       ppt->error_message),
+                   ppt->error_message,
+                   ppt->error_message);  
+      }
+
+      if (ppt->has_ncdmfft){
+        if (k>ppr->kmin_ncdmfft){
+          double cstart = omp_get_wtime();    
+          class_call(perturbations_calculate_psi_ncdmfft(ppr,
+                                                         pba,
+                                                         ppt,
+                                                         ppw,
+                                                         k),
+                     ppt->error_message,
+                     ppt->error_message);
+          double cstop = omp_get_wtime();    
+          t_calc_psi = cstop - cstart;
+          if (ppt->perturbations_verbose==3) printf("Calc psi %f seconds %e mode\n\n", (float)(cstop - cstart), k);
+        }
+      }
+
+	  if (pba->has_ddm == _TRUE_) {
+        double cstart = omp_get_wtime();
+        class_call(perturbations_calculate_Df_ddmfft(ppr,
+                                                      pba,
+                                                      ppt,
+                                                      ppw,
+                                                      k),
+                   ppt->error_message,
+                   ppt->error_message)
+        double cstop = omp_get_wtime();
+        t_calc_ddm = cstop - cstart;
+      }
     }
 
     /** - free quantities allocated at the beginning of the loop */
 
     class_call(perturbations_vector_free(ppw->pv),
-              ppt->error_message,
-              ppt->error_message);
+               ppt->error_message,
+               ppt->error_message);
 
     for (index_interval=0; index_interval<interval_number; index_interval++)
       free(interval_approx[index_interval]);
@@ -3704,24 +3963,42 @@ int perturbations_solve(
     free(interval_limit);
 
     if (index_loop_ncdmfft == ppw->N_loops_ncdmfft-1){
-      if (ppt->perturbations_verbose==2) printf("%d-th (final) evolution took total %f seconds %e mode\n\n", index_loop_ncdmfft, omp_get_wtime()-t_evolv, k);
-
+      if (ppt->perturbations_verbose==2) printf("%d-th (final) evolution took total %f seconds %.12e mode\n\n", index_loop_ncdmfft, omp_get_wtime()-t_evolv, k);
     }
     else{
-      if (ppt->perturbations_verbose==2) printf("%d-th evolution took %f seconds %e mode\n", index_loop_ncdmfft, omp_get_wtime()-t_evolv-t_calc_psi, k);
-      if (ppt->perturbations_verbose==2) printf("%d-th convolution took %f seconds %e mode\n", index_loop_ncdmfft+1, t_calc_psi, k);
+      if (ppt->perturbations_verbose==2) printf("%d-th evolution took %f seconds %.12e mode\n", index_loop_ncdmfft, omp_get_wtime()-t_evolv-t_calc_psi-t_calc_ddm, k);
+      if (ppt->perturbations_verbose==2) {
+		  printf("%d-th convolution took %f seconds %.12e mode\n", index_loop_ncdmfft+1, t_calc_psi, k);
+		  if (pba->has_ddm == _TRUE_) printf("%d-th ddm convolution took %f seconds %.12e mode\n", index_loop_ncdmfft+1, t_calc_ddm, k);
+	  }
     }
-
   } // End of ncdmfft loops
 
-  if ((ppt->has_ncdmfft==_TRUE_) && (k>ppr->kmin_ncdmfft)){
-    class_call(perturbation_workspace_free_ncdmfft( ppt,
-                                                    pba,
-                                                    ppw),
-              ppt->error_message,
-              ppt->error_message);
-  }
+  if ((ppt->has_ncdmfft) || (pba->has_ddm)){
 
+    if ((ppt->has_ncdmfft==_TRUE_) && (k>ppr->kmin_ncdmfft)){
+      class_call(perturbation_workspace_free_ncdmfft(ppt,
+                                                     pba,
+                                                     ppw),
+                 ppt->error_message,
+                 ppt->error_message);
+    }
+
+    if (pba->has_ddm){
+      class_call(perturbation_workspace_free_ddmfft(ppt,
+                                                     pba,
+                                                     ppw),
+                 ppt->error_message,
+                 ppt->error_message);
+    }
+
+    class_call(perturbation_workspace_free_fft(ppt,
+                                               pba,
+                                               ppw),
+               ppt->error_message,
+               ppt->error_message);
+  }    
+  
   /** - if perturbations were printed in a file, close the file */
 
   //if (perhaps_print_variables != NULL)
@@ -3810,6 +4087,14 @@ int perturbations_prepare_k_output(struct background * pba,
       /* Cold dark matter */
       class_store_columntitle(ppt->scalar_titles,"delta_cdm",pba->has_cdm);
       class_store_columntitle(ppt->scalar_titles,"theta_cdm",pba->has_cdm);
+
+      class_store_columntitle(ppt->scalar_titles,"delta_ddm_d1",pba->has_ddm);
+      class_store_columntitle(ppt->scalar_titles,"theta_ddm_d1",pba->has_ddm);
+      class_store_columntitle(ppt->scalar_titles,"shear_ddm_d1",pba->has_ddm);
+      class_store_columntitle(ppt->scalar_titles,"delta_ddm_d2",pba->has_ddm);
+      class_store_columntitle(ppt->scalar_titles,"theta_ddm_d2",pba->has_ddm);
+      class_store_columntitle(ppt->scalar_titles,"shear_ddm_d2",pba->has_ddm);
+
       /* Interacting dark matter */
       class_store_columntitle(ppt->scalar_titles,"delta_idm",pba->has_idm);
       class_store_columntitle(ppt->scalar_titles,"theta_idm",pba->has_idm);
@@ -3841,11 +4126,11 @@ int perturbations_prepare_k_output(struct background * pba,
       class_store_columntitle(ppt->scalar_titles, "rho_plus_p_theta_fld", pba->has_fld);
       class_store_columntitle(ppt->scalar_titles, "delta_p_fld", pba->has_fld);
 
-      if (ppt->gauge == synchronous) {
+	  if (ppt->gauge == synchronous) {
         class_store_columntitle(ppt->scalar_titles,"eta_prime",_TRUE_);
         class_store_columntitle(ppt->scalar_titles,"h_prime",_TRUE_);
-      }
-
+	  }
+      
       ppt->number_of_scalar_titles =
         get_number_of_titles(ppt->scalar_titles);
     }
@@ -4488,7 +4773,7 @@ int perturbations_vector_init(
                      "ppr->l_max_ncdm=%d should be at least 4, i.e. we must integrate at least over first four momenta of non-cold dark matter perturbed phase-space distribution",n_ncdm);
           //Copy value from precision parameter:
           //if ((ppt->has_ncdmfft) && (k*pba->conformal_age > ppr->l_max_ncdmfft)) {
-          if ((ppt->has_ncdmfft==_TRUE_) && (k>ppr->kmin_ncdmfft)){
+          if ((ppt->has_ncdmfft) && (k>ppr->kmin_ncdmfft)){
             if (ppw->index_loop_ncdmfft!=0){
               ppv->l_max_ncdm[n_ncdm] = -1; // [SG] does that cause any trouble? I do not think so
             }
@@ -5792,7 +6077,6 @@ int perturbations_initial_conditions(struct precision * ppr,
   double s2_squared;
 
   /** --> For scalars */
-
   if (_scalars_) {
 
     /** - (a) compute relevant background quantities: compute rho_r,
@@ -7232,6 +7516,12 @@ int perturbations_total_stress_energy(
   double Gamma_fld, S, S_prime, theta_t, theta_t_prime, rho_plus_p_theta_fld_prime;
   double delta_p_b_over_rho_b;
 
+  ppw->delta_ddm_d1 = 0;
+  ppw->delta_ddm_d2 = 0;
+  ppw->theta_ddm_d1 = 0;
+  ppw->theta_ddm_d2 = 0;
+  ppw->shear_ddm_d1 = 0;
+  ppw->shear_ddm_d2 = 0;
   /** - wavenumber and scale factor related quantities */
 
   a = ppw->pvecback[pba->index_bg_a];
@@ -7472,6 +7762,11 @@ int perturbations_total_stress_energy(
     if ((ppt->has_source_delta_m == _TRUE_) && (ppt->has_source_delta_cb == _TRUE_))
       ppw->delta_cb = delta_rho_m/rho_m;
 
+    //!!!!!!!!!!!
+    double delta_rho_cb;
+    if ((ppt->has_source_delta_m == _TRUE_) && (ppt->has_source_delta_cb == _TRUE_))
+      delta_rho_cb = delta_rho_m;
+
     if (((ppt->has_source_delta_m == _TRUE_) || (ppt->has_source_theta_m == _TRUE_)) &&
         ((ppt->has_source_delta_cb == _TRUE_) || (ppt->has_source_theta_cb == _TRUE_)))
       ppw->theta_cb = rho_plus_p_theta_m/rho_plus_p_m;
@@ -7566,70 +7861,62 @@ int perturbations_total_stress_energy(
               tau_eval = tau;
             }
             // interpolate the perturbations at tau
-            class_call(array_interpolate_spline(
-                ppw->tau_ncdmfft_sampling,
-                ppw->tau_ncdmfft_size,
-                ppw->rho_delta_ncdm_ncdmfft[n_ncdm],
-                ppw->rho_delta_ncdm_ncdmfft_spline[n_ncdm],
-                1,
-                tau_eval,
-                &last_index,
-                &rho_delta_ncdmfft,
-                1,
-                em
-              ),
-              ppt->error_message,
-              ppt->error_message);
+            class_call(array_interpolate_spline(ppw->tau_ncdmfft_sampling,
+                                                ppw->tau_ncdmfft_size,
+                                                ppw->rho_delta_ncdm_ncdmfft[n_ncdm],
+                                                ppw->rho_delta_ncdm_ncdmfft_spline[n_ncdm],
+                                                1,
+                                                tau_eval,
+                                                &last_index,
+                                                &rho_delta_ncdmfft,
+                                                1,
+                                                em),
+                       ppt->error_message,
+                       ppt->error_message);
 
-            class_call(array_interpolate_spline(
-                ppw->tau_ncdmfft_sampling,
-                ppw->tau_ncdmfft_size,
-                ppw->rho_plus_p_theta_ncdm_ncdmfft[n_ncdm],
-                ppw->rho_plus_p_theta_ncdm_ncdmfft_spline[n_ncdm],
-                1,
-                tau_eval,
-                &last_index,
-                &rho_plus_p_theta_ncdmfft,
-                1,
-                em
-              ),
-              ppt->error_message,
-              ppt->error_message);
+            class_call(array_interpolate_spline(ppw->tau_ncdmfft_sampling,
+                                                ppw->tau_ncdmfft_size,
+                                                ppw->rho_plus_p_theta_ncdm_ncdmfft[n_ncdm],
+                                                ppw->rho_plus_p_theta_ncdm_ncdmfft_spline[n_ncdm],
+                                                1,
+                                                tau_eval,
+                                                &last_index,
+                                                &rho_plus_p_theta_ncdmfft,
+                                                1,
+                                                em),
+                       ppt->error_message,
+                       ppt->error_message);
 
-            class_call(array_interpolate_spline(
-                ppw->tau_ncdmfft_sampling,
-                ppw->tau_ncdmfft_size,
-                ppw->rho_plus_p_shear_ncdm_ncdmfft[n_ncdm],
-                ppw->rho_plus_p_shear_ncdm_ncdmfft_spline[n_ncdm],
-                1,
-                tau_eval,
-                &last_index,
-                &rho_plus_p_shear_ncdmfft,
-                1,
-                em
-              ),
-              ppt->error_message,
-              ppt->error_message);
+            class_call(array_interpolate_spline(ppw->tau_ncdmfft_sampling,
+                                                ppw->tau_ncdmfft_size,
+                                                ppw->rho_plus_p_shear_ncdm_ncdmfft[n_ncdm],
+                                                ppw->rho_plus_p_shear_ncdm_ncdmfft_spline[n_ncdm],
+                                                1,
+                                                tau_eval,
+                                                &last_index,
+                                                &rho_plus_p_shear_ncdmfft,
+                                                1,
+                                                em),
+                       ppt->error_message,
+                       ppt->error_message);
 
-            class_call(array_interpolate_spline(
-                ppw->tau_ncdmfft_sampling,
-                ppw->tau_ncdmfft_size,
-                ppw->delta_p_ncdm_ncdmfft[n_ncdm],
-                ppw->delta_p_ncdm_ncdmfft_spline[n_ncdm],
-                1,
-                tau_eval,
-                &last_index,
-                &delta_p_ncdmfft,
-                1,
-                em
-              ),
-              ppt->error_message,
-              ppt->error_message);
+            class_call(array_interpolate_spline(ppw->tau_ncdmfft_sampling,
+                                                ppw->tau_ncdmfft_size,
+                                                ppw->delta_p_ncdm_ncdmfft[n_ncdm],
+                                                ppw->delta_p_ncdm_ncdmfft_spline[n_ncdm],
+                                                1,
+                                                tau_eval,
+                                                &last_index,
+                                                &delta_p_ncdmfft,
+                                                1,
+                                                em),
+                       ppt->error_message,
+                       ppt->error_message);
 
-              rho_delta_ncdm = rho_delta_ncdmfft;
-              rho_plus_p_theta_ncdm = rho_plus_p_theta_ncdmfft;
-              rho_plus_p_shear_ncdm = rho_plus_p_shear_ncdmfft;
-              delta_p_ncdm = delta_p_ncdmfft;
+            rho_delta_ncdm = rho_delta_ncdmfft;
+            rho_plus_p_theta_ncdm = rho_plus_p_theta_ncdmfft;
+            rho_plus_p_shear_ncdm = rho_plus_p_shear_ncdmfft;
+            delta_p_ncdm = delta_p_ncdmfft;
 		
           }
 
@@ -7655,10 +7942,13 @@ int perturbations_total_stress_energy(
           ppw->rho_plus_p_tot += ppw->pvecback[pba->index_bg_rho_ncdm1+n_ncdm]+ppw->pvecback[pba->index_bg_p_ncdm1+n_ncdm];
         }
       }
+
       if (ppt->has_source_delta_m == _TRUE_) {
         for (n_ncdm=0; n_ncdm < pba->N_ncdm; n_ncdm++){
           delta_rho_m += ppw->pvecback[pba->index_bg_rho_ncdm1+n_ncdm]*ppw->delta_ncdm[n_ncdm]; // contribution to delta rho_matter
+          delta_rho_m -= 3*ppw->pvecback[pba->index_bg_p_ncdm1+n_ncdm]*ppw->delta_ncdm[n_ncdm]; // contribution to delta rho_matter
           rho_m += ppw->pvecback[pba->index_bg_rho_ncdm1+n_ncdm];
+          rho_m -= 3*ppw->pvecback[pba->index_bg_p_ncdm1+n_ncdm];
         }
       }
 
@@ -7669,6 +7959,182 @@ int perturbations_total_stress_energy(
           rho_plus_p_m += (ppw->pvecback[pba->index_bg_rho_ncdm1+n_ncdm]+ppw->pvecback[pba->index_bg_p_ncdm1+n_ncdm]);
         }
       }
+    }
+
+    if (pba->has_ddm) {
+      if (ppw->index_loop_ncdmfft>0){
+        double a_eval;
+        int last_index = 0;
+        ErrorMsg em = "Interpolation psi_ddmfft error";
+        double rho_delta_ddm_d=0., rho_plus_p_theta_ddm_d=0., rho_plus_p_shear_ddm_d=0.,delta_p_ddm_d=0.;
+
+        if (a>ppw->a_ddmfft_lin[ppw->N_a_ddm-1]) a_eval = ppw->a_ddmfft_lin[ppw->N_a_ddm-1];
+
+        double rd_lin=0., rpt_lin=0., rps_lin=0., dp_lin=0.;
+        double rd_log=0., rpt_log=0., rps_log=0., dp_log=0.;
+
+        for (int index_d=0; index_d<ppw->N_d_ddm; index_d++){
+          if (a>=ppw->a_ddmfft_lin[0]){
+            a_eval = a;
+            class_call(array_interpolate_spline(ppw->a_ddmfft_lin,
+                                                ppw->N_a_ddm,
+                                                ppw->rho_delta_ddmfft[index_d],
+                                                ppw->rho_delta_ddmfft_spline[index_d],
+                                                1,
+                                                a_eval,
+                                                &last_index,
+                                                &rd_lin,
+                                                1,
+                                                em),
+                       ppt->error_message,
+                       ppt->error_message);
+
+            class_call(array_interpolate_spline(ppw->a_ddmfft_lin,
+                                                ppw->N_a_ddm,
+                                                ppw->rho_plus_p_theta_ddmfft[index_d],
+                                                ppw->rho_plus_p_theta_ddmfft_spline[index_d],
+                                                1,
+                                                a_eval,
+                                                &last_index,
+                                                &rpt_lin,
+                                                1,
+                                                em),
+                       ppt->error_message,
+                      ppt->error_message);
+ 
+            class_call(array_interpolate_spline(ppw->a_ddmfft_lin,
+                                                ppw->N_a_ddm,
+                                                ppw->rho_plus_p_shear_ddmfft[index_d],
+                                                ppw->rho_plus_p_shear_ddmfft_spline[index_d],
+                                                1,
+                                                a_eval,
+                                                &last_index,
+                                                &rps_lin,
+                                                1,
+                                                em),
+                       ppt->error_message,
+                       ppt->error_message);
+
+            class_call(array_interpolate_spline(ppw->a_ddmfft_lin,
+                                                ppw->N_a_ddm,
+                                                ppw->delta_p_ddmfft[index_d],
+                                                ppw->delta_p_ddmfft_spline[index_d],
+                                                1,
+                                                a_eval,
+                                                &last_index,
+                                                &dp_lin,
+                                                1,
+                                                em),
+                       ppt->error_message,
+                       ppt->error_message);
+
+            rho_delta_ddm_d        += rd_lin * (2/ppw->N_d_ddm);
+            rho_plus_p_theta_ddm_d += rpt_lin * (2/ppw->N_d_ddm);
+            rho_plus_p_shear_ddm_d += rps_lin * (2/ppw->N_d_ddm);
+            delta_p_ddm_d          += dp_lin * (2/ppw->N_d_ddm);
+		  }
+
+        /* --- log-grid contribution --- */
+          if (pba->N_q_ddm_log>0){ 
+            if (a >= ppw->a_ddmfft_log[0]) {
+            double a_eval_log = (a > ppw->a_ddmfft_log[ppw->N_a_ddm_log-1])
+                                ? ppw->a_ddmfft_log[ppw->N_a_ddm_log-1] : a;
+            int last_log = 0;
+            ErrorMsg em_log;
+            
+              class_call(array_interpolate_spline(ppw->a_ddmfft_log,
+                                                  ppw->N_a_ddm_log,
+                                                  ppw->rho_delta_ddmfft_log[index_d],
+                                                  ppw->rho_delta_ddmfft_spline_log[index_d],
+                                                  1,
+                                                  a_eval_log,
+                                                  &last_log,
+                                                  &rd_log,
+                                                  1,
+                                                  em_log),
+                         ppt->error_message,
+                         ppt->error_message);
+              class_call(array_interpolate_spline(ppw->a_ddmfft_log,
+                                                  ppw->N_a_ddm_log,
+                                                  ppw->rho_plus_p_theta_ddmfft_log[index_d],
+                                                  ppw->rho_plus_p_theta_ddmfft_spline_log[index_d],
+                                                  1,
+                                                  a_eval_log,
+                                                  &last_log,
+                                                  &rpt_log,
+                                                  1,
+                                                  em_log),
+                         ppt->error_message,
+                         ppt->error_message);
+              class_call(array_interpolate_spline(ppw->a_ddmfft_log,
+                                                  ppw->N_a_ddm_log,
+                                                  ppw->rho_plus_p_shear_ddmfft_log[index_d],
+                                                  ppw->rho_plus_p_shear_ddmfft_spline_log[index_d],
+                                                  1,
+                                                  a_eval_log,
+                                                  &last_log,
+                                                  &rps_log,
+                                                  1,
+                                                  em_log),
+                         ppt->error_message,
+                         ppt->error_message);
+              class_call(array_interpolate_spline(ppw->a_ddmfft_log,
+                                                  ppw->N_a_ddm_log,
+                                                  ppw->delta_p_ddmfft_log[index_d],
+                                                  ppw->delta_p_ddmfft_spline_log[index_d],
+                                                  1,
+                                                  a_eval_log,
+                                                  &last_log,
+                                                  &dp_log,
+                                                  1,
+                                                  em_log),
+                        ppt->error_message,
+                        ppt->error_message);
+
+              rho_delta_ddm_d        += rd_log * (2/ppw->N_d_ddm);
+              rho_plus_p_theta_ddm_d += rpt_log * (2/ppw->N_d_ddm);
+              rho_plus_p_shear_ddm_d += rps_log * (2/ppw->N_d_ddm);
+              delta_p_ddm_d          += dp_log * (2/ppw->N_d_ddm);
+            }
+          }
+          if (index_d==0){
+            ppw->delta_ddm_d1 = (rd_lin+rd_log) / ppw->pvecback[pba->index_bg_rho_d1];
+            ppw->theta_ddm_d1 = (rpt_lin+rpt_log) / (ppw->pvecback[pba->index_bg_rho_d1]+ppw->pvecback[pba->index_bg_p_d1]);
+            ppw->shear_ddm_d1 = (rps_lin+rps_log) / (ppw->pvecback[pba->index_bg_rho_d1]+ppw->pvecback[pba->index_bg_p_d1]);
+            if (ppw->N_d_ddm==1){
+              ppw->delta_ddm_d2 = ppw->delta_ddm_d1;
+              ppw->theta_ddm_d2 = ppw->theta_ddm_d1;
+              ppw->shear_ddm_d2 = ppw->shear_ddm_d1;
+            }
+          }
+          else{
+            ppw->delta_ddm_d2 = (rd_lin+rd_log) / ppw->pvecback[pba->index_bg_rho_d2];
+            ppw->theta_ddm_d2 = (rpt_lin+rpt_log) / (ppw->pvecback[pba->index_bg_rho_d2]+ppw->pvecback[pba->index_bg_p_d2]);
+            ppw->shear_ddm_d2 = (rps_lin+rps_log) / (ppw->pvecback[pba->index_bg_rho_d2]+ppw->pvecback[pba->index_bg_p_d2]);
+          }
+        }
+
+        ppw->delta_rho        += rho_delta_ddm_d;
+        ppw->rho_plus_p_theta += rho_plus_p_theta_ddm_d;
+        ppw->rho_plus_p_shear += rho_plus_p_shear_ddm_d;
+        ppw->delta_p          += delta_p_ddm_d;
+        ppw->rho_plus_p_tot   += ppw->pvecback[pba->index_bg_rho_d1]+ppw->pvecback[pba->index_bg_p_d1];
+        ppw->rho_plus_p_tot   += ppw->pvecback[pba->index_bg_rho_d2]+ppw->pvecback[pba->index_bg_p_d2];
+        delta_rho_m += rho_delta_ddm_d;
+        rho_m += ppw->pvecback[pba->index_bg_rho_d1] + ppw->pvecback[pba->index_bg_rho_d2];
+
+        delta_rho_m -=  3.*(ppw->pvecback[pba->index_bg_p_d1]+ppw->pvecback[pba->index_bg_p_d2])*rho_delta_ddm_d/(ppw->pvecback[pba->index_bg_rho_d1] + ppw->pvecback[pba->index_bg_rho_d2]);
+        rho_m -= 3.*(ppw->pvecback[pba->index_bg_p_d1]+ppw->pvecback[pba->index_bg_p_d2]);
+
+        ppw->delta_rho        += ppw->pvecback[pba->index_bg_rho_ddm]*y[ppw->pv->index_pt_delta_cdm];
+        delta_rho_m           += ppw->pvecback[pba->index_bg_rho_ddm]*y[ppw->pv->index_pt_delta_cdm];
+        rho_m                 += ppw->pvecback[pba->index_bg_rho_ddm];
+      }
+      else{
+        ppw->delta_rho        += (ppw->pvecback[pba->index_bg_rho_ddm]+(ppw->pvecback[pba->index_bg_rho_d1]+ppw->pvecback[pba->index_bg_rho_d2]-3.*(ppw->pvecback[pba->index_bg_p_d1]+ppw->pvecback[pba->index_bg_p_d2])))*y[ppw->pv->index_pt_delta_cdm];
+        delta_rho_m           += (ppw->pvecback[pba->index_bg_rho_ddm]+(ppw->pvecback[pba->index_bg_rho_d1]+ppw->pvecback[pba->index_bg_rho_d2]-3.*(ppw->pvecback[pba->index_bg_p_d1]+ppw->pvecback[pba->index_bg_p_d2])))*y[ppw->pv->index_pt_delta_cdm];
+        rho_m                 += (ppw->pvecback[pba->index_bg_rho_ddm]+(ppw->pvecback[pba->index_bg_rho_d1]+ppw->pvecback[pba->index_bg_rho_d2]-3.*(ppw->pvecback[pba->index_bg_p_d1]+ppw->pvecback[pba->index_bg_p_d2])))*y[ppw->pv->index_pt_delta_cdm];
+	  }
     }
 
     /* scalar field contribution.
@@ -7824,7 +8290,6 @@ int perturbations_total_stress_energy(
       ppw->theta_m = rho_plus_p_theta_m/rho_plus_p_m;
 
     /* could include Lambda contribution to rho_tot (not done to match CMBFAST/CAMB definition) */
-
   }
 
   /** - for vector modes */
@@ -8098,7 +8563,7 @@ int perturbations_sources(
       int idx = ppw->pv->index_pt_psi0_ncdm1;
       int index_nq = 0;
       /** Store the early-time results from Boltzmann Hierarchy (correct up to tau ~ lmax/k) */
-      if (ppw->index_loop_ncdmfft==0) {
+      if ((ppw->index_loop_ncdmfft==0)&&(k>ppr->kmin_ncdmfft)&&(ppw->approx[ppw->index_ap_ncdmfa]==(int)ncdmfa_off)) {
         for(int n_ncdm=0; n_ncdm < pba->N_ncdm; n_ncdm++){
           for (int index_q=0; index_q<pba->q_size_ncdm[n_ncdm]; index_q++) {
             ppw->psi_0_ncdmfft[index_nq][index_tau] = y[idx];  
@@ -8114,6 +8579,12 @@ int perturbations_sources(
           }
         }
       }
+
+	  if (pba->has_ddm == _TRUE_) {
+        // DDM behaves like CDM in perturbations, so use its delta index 
+        ppw->delta_chi_ddmfft[index_tau] = y[ppw->pv->index_pt_delta_cdm];  // True in the synchronous gauge only
+      }
+
     }
 
     if (ppw->N_loops_ncdmfft - ppw->index_loop_ncdmfft > 1) {
@@ -8405,6 +8876,7 @@ int perturbations_sources(
     if (ppt->has_source_delta_b == _TRUE_) {
       _set_source_(ppt->index_tp_delta_b) = y[ppw->pv->index_pt_delta_b]
         + 3.*a_prime_over_a*theta_over_k2; // N-body gauge correction
+		//printf("%e %e %e\n",k,a,y[ppw->pv->index_pt_delta_b]);
     }
 
     /* delta_cdm */
@@ -8412,6 +8884,12 @@ int perturbations_sources(
       _set_source_(ppt->index_tp_delta_cdm) = y[ppw->pv->index_pt_delta_cdm]
         + 3.*a_prime_over_a*theta_over_k2; // N-body gauge correction
     }
+    
+	/* delta_dcdm */
+    if (ppt->has_source_delta_ddm == _TRUE_) {
+		_set_source_(ppt->index_tp_delta_ddm_d1) = ppw->delta_ddm_d1;
+		_set_source_(ppt->index_tp_delta_ddm_d2) = ppw->delta_ddm_d2;
+	}
 
     /* delta_idm */
     if (ppt->has_source_delta_idm == _TRUE_) {
@@ -8947,9 +9425,9 @@ int perturbations_print_variables(double tau,
           //  (ppw->pvecback[pba->index_bg_rho_ncdm1+n_ncdm]+ppw->pvecback[pba->index_bg_p_ncdm1+n_ncdm]);
           //delta_p_over_delta_rho_ncdm[n_ncdm] = delta_p_ncdm/rho_delta_ncdm;
 
-          delta_ncdm[n_ncdm] = ppw->delta_ncdm[n_ncdm]; 
-          theta_ncdm[n_ncdm] = ppw->theta_ncdm[n_ncdm]; 
-          shear_ncdm[n_ncdm] = ppw->shear_ncdm[n_ncdm]; 
+          delta_ncdm[n_ncdm] = ppw->delta_ncdm[n_ncdm];
+          theta_ncdm[n_ncdm] = ppw->theta_ncdm[n_ncdm];
+          shear_ncdm[n_ncdm] = ppw->shear_ncdm[n_ncdm];
           delta_p_over_delta_rho_ncdm[n_ncdm] = ppw->delta_p_over_delta_rho_ncdm[n_ncdm];
 
         }
@@ -9092,6 +9570,14 @@ int perturbations_print_variables(double tau,
     /* Cold dark matter */
     class_store_double(dataptr, delta_cdm, pba->has_cdm, storeidx);
     class_store_double(dataptr, theta_cdm, pba->has_cdm, storeidx);
+
+    class_store_double(dataptr, ppw->delta_ddm_d1, pba->has_ddm, storeidx);
+    class_store_double(dataptr, ppw->theta_ddm_d1, pba->has_ddm, storeidx);
+    class_store_double(dataptr, ppw->shear_ddm_d1, pba->has_ddm, storeidx);
+    class_store_double(dataptr, ppw->delta_ddm_d2, pba->has_ddm, storeidx);
+    class_store_double(dataptr, ppw->theta_ddm_d2, pba->has_ddm, storeidx);
+    class_store_double(dataptr, ppw->shear_ddm_d2, pba->has_ddm, storeidx);
+
     /* Interacting dark matter */
     class_store_double(dataptr, delta_idm, pba->has_idm, storeidx);
     class_store_double(dataptr, theta_idm, pba->has_idm, storeidx);
@@ -9122,8 +9608,8 @@ int perturbations_print_variables(double tau,
     if (ppt->gauge == synchronous) {
       class_store_double(dataptr, pvecmetric[ppw->index_mt_eta_prime], _TRUE_, storeidx);
       class_store_double(dataptr, pvecmetric[ppw->index_mt_h_prime], _TRUE_, storeidx);
-    }
-
+	}
+    
   }
   /** - for tensor modes: */
 
@@ -9348,7 +9834,7 @@ int perturbations_derivs(double tau,
 
   /* for use with dcdm and dr */
   double f_dr, fprime_dr;
-
+ 
   /** - rename the fields of the input structure (just to avoid heavy notations) */
 
   pppaw = parameters_and_workspace;
@@ -10198,7 +10684,6 @@ int perturbations_derivs(double tau,
       dy[pv->index_pt_phi] = pvecmetric[ppw->index_mt_phi_prime];
 
     }
-
   }
 
   /** - vector mode */
@@ -11274,7 +11759,6 @@ int perturbations_calculate_psi_ncdmfft(struct precision * ppr,
          
   }
   return _SUCCESS_;
-
 }
 
 int perturbations_initial_condition_ncdmfft(
@@ -11309,7 +11793,6 @@ int perturbations_initial_condition_ncdmfft(
   }
 
   return _SUCCESS_;
-
 }
 
 int perturbations_convolve_ncdmfft(
@@ -11556,12 +12039,12 @@ int perturbations_convolve_ncdmfft(
     double stop4_2 = omp_get_wtime();
     if (ppt->perturbations_verbose==3) printf("Assigning arrays for G1 freq  = %f \n", stop4_2 - stop4);
 
-    finufft_setpts(ppw->r2c_plan_ncdmfinufft_G1, N_G1, xi_G1_logscale, NULL, NULL, N_freq1, freq_G1, NULL, NULL);
+    finufft_setpts(ppw->r2c_plan_finufft_short, N_G1, xi_G1_logscale, NULL, NULL, N_freq1, freq_G1, NULL, NULL);
 
     double stop4_3 = omp_get_wtime();
     if (ppt->perturbations_verbose==3) printf("G1 finufft_setpts for forward  = %f \n", stop4_3 - stop4_2);
 
-    finufft_execute(ppw->r2c_plan_ncdmfinufft_G1, G1, finufft_G1);
+    finufft_execute(ppw->r2c_plan_finufft_short, G1, finufft_G1);
     
 	double stop4_4 = omp_get_wtime();
     if (ppt->perturbations_verbose==3) printf("G1 foward transform  = %f \n", stop4_4 - stop4_3);
@@ -11571,7 +12054,7 @@ int perturbations_convolve_ncdmfft(
 	double stop4_5 = omp_get_wtime();
     if (ppt->perturbations_verbose==3) printf("G1 Compute j_hat  = %f \n", stop4_5 - stop4_4);
     
-	finufft_setpts(ppw->c2r_plan_ncdmfinufft_G1, N_freq1, freq_G1, NULL, NULL, ppw->tau_ncdmfft_size, xi_G1_out, NULL, NULL);
+	finufft_setpts(ppw->c2r_plan_finufft_short, N_freq1, freq_G1, NULL, NULL, ppw->tau_ncdmfft_size, xi_G1_out, NULL, NULL);
 	
 	double stop4_6 = omp_get_wtime();
     if (ppt->perturbations_verbose==3) printf("G1 finufft_setpts for backward  = %f \n", stop4_6 - stop4_5);
@@ -11591,7 +12074,7 @@ int perturbations_convolve_ncdmfft(
 	double stop4_7 = omp_get_wtime();
     if (ppt->perturbations_verbose==3) printf("G1 backward integrand  = %f \n", stop4_7 - stop4_6);
     
-	finufft_execute(ppw->c2r_plan_ncdmfinufft_G1, integrand_G1, KG1);
+	finufft_execute(ppw->c2r_plan_finufft_short, integrand_G1, KG1);
 
 	double stop4_8 = omp_get_wtime();
     if (ppt->perturbations_verbose==3) printf("G1 backward transform = %f \n", stop4_8 - stop4_7);
@@ -11649,17 +12132,17 @@ int perturbations_convolve_ncdmfft(
   double stop5 = omp_get_wtime();
   if (ppt->perturbations_verbose==3) printf("interpolate and build G2_of_x (including splitting)  =  %f \n", stop5 - stop4);
 
-  finufft_setpts(ppw->r2c_plan_ncdmfinufft_G2, N_G2, ppw->xi_G2, NULL, NULL, N_G2_freq, freq_G2, NULL, NULL);
+  finufft_setpts(ppw->r2c_plan_finufft_long, N_G2, ppw->xi_G2, NULL, NULL, N_G2_freq, freq_G2, NULL, NULL);
 
   double stop6 = omp_get_wtime();
   if (ppt->perturbations_verbose==3) printf("G2 finufft_setpts for forward  = %f \n", stop6 - stop5);
   
-  finufft_execute(ppw->r2c_plan_ncdmfinufft_G2, G2, finufft_G2);
+  finufft_execute(ppw->r2c_plan_finufft_long, G2, finufft_G2);
 
   double stop7 = omp_get_wtime();
   if (ppt->perturbations_verbose==3) printf("G2 foward transform  = %f \n", stop7 - stop6);
 
-  finufft_setpts(ppw->c2r_plan_ncdmfinufft_G2, N_G2_freq, freq_G2, NULL, NULL, ppw->tau_ncdmfft_size, xi_G2_out, NULL, NULL);
+  finufft_setpts(ppw->c2r_plan_finufft_long, N_G2_freq, freq_G2, NULL, NULL, ppw->tau_ncdmfft_size, xi_G2_out, NULL, NULL);
   double stop8 = omp_get_wtime();
   if (ppt->perturbations_verbose==3) printf("G1 finufft_setpts for backward  = %f \n", stop8 - stop7);
 
@@ -11684,7 +12167,7 @@ int perturbations_convolve_ncdmfft(
   double stop10 = omp_get_wtime();
   if (ppt->perturbations_verbose==3) printf("G2 backward integrand  = %f \n", stop10 - stop9);
  
-  finufft_execute(ppw->c2r_plan_ncdmfinufft_G2, integrand_G2, KG2);
+  finufft_execute(ppw->c2r_plan_finufft_long, integrand_G2, KG2);
   
   double stop11 = omp_get_wtime();
   if (ppt->perturbations_verbose==3) printf("G1 backward transform = %f \n", stop11 - stop10);
@@ -11889,7 +12372,7 @@ int perturbation_workspace_fill_ncdmfft(struct precision * ppr,
   double tau;
   int q_size, index_nq;
 
-  ppw->tau_ini = tau_ini;
+  //ppw->tau_ini = tau_ini;
   ppw->l_max_ncdmfft = ppr->l_max_ncdmfft;
 
   class_alloc(ppw->bigq_approx_done,pba->N_ncdm*sizeof(int),ppt->error_message);
@@ -11955,7 +12438,7 @@ int perturbation_workspace_fill_ncdmfft(struct precision * ppr,
   free(chi_ini);
 
   // I found that the sampling size is almost proportional to k
-  ppw->tau_ncdmfft_size = MAX(ppr->N_tau_ncdmfft_size_min,ppr->N_tau_ncdmfft_size_scale*pow(k,0.5));
+  /*ppw->tau_ncdmfft_size = MAX(ppr->N_tau_ncdmfft_size_min,ppr->N_tau_ncdmfft_size_scale*pow(k,0.5));
   int idx;
   if (k<=0.1) idx = 0;
   else if (k<=1) idx = 1;
@@ -11967,28 +12450,31 @@ int perturbation_workspace_fill_ncdmfft(struct precision * ppr,
   else if (idx==1) ppw->N_G2 = 5000;
   else if (idx==2) ppw->N_G2 = 25000;
   else if (idx==3) ppw->N_G2 = 40000;
-  else if (idx==4) ppw->N_G2 = 80000;
- 
+  else if (idx==4) ppw->N_G2 = 80000;*/
+
+  int idx;
   if ((ppr->ncdmfft_small_scale_approx==1) &&(k>1.)){
     idx=1; ppw->N_G2 = 5000;
     if (m_ncdm_max > 0.06*3) {
       idx=2;
       ppw->N_G2 = 25000;	// Need to generalize. Currently this is for massive nu
     }
+    ppw->xi_G2 = ppt->xi_G2[idx];
+    ppw->w8_G2 = ppt->w8_G2[idx];
   }
 
-  ppw->xi_G2 = ppt->xi_G2[idx];
-  ppw->w8_G2 = ppt->w8_G2[idx];
+  //ppw->xi_G2 = ppt->xi_G2[idx];
+  //ppw->w8_G2 = ppt->w8_G2[idx];
   // We need at least 2 points for the interpolation
-  if (ppw->tau_ncdmfft_size==1){
-    ppw->tau_ncdmfft_size = 2;
-  }
+  //if (ppw->tau_ncdmfft_size==1){
+  //  ppw->tau_ncdmfft_size = 2;
+  //}
 
   /** Allocate the arrays that will be used by the solver and the fft approach to communicate. 
    * This depends in fact on the chosen k */
 
   /** - allocate eta_prime and h_prime here (only 1 dim in tau, since k is fixed within each call) */
-  class_alloc(ppw->eta_prime_ncdmfft,ppw->tau_ncdmfft_size*sizeof(double),ppt->error_message);
+  /*class_alloc(ppw->eta_prime_ncdmfft,ppw->tau_ncdmfft_size*sizeof(double),ppt->error_message);
   class_alloc(ppw->h_prime_ncdmfft,ppw->tau_ncdmfft_size*sizeof(double),ppt->error_message);
   class_alloc(ppw->eta_prime_prime_ncdmfft,ppw->tau_ncdmfft_size*sizeof(double),ppt->error_message);
   class_alloc(ppw->h_prime_prime_ncdmfft,ppw->tau_ncdmfft_size*sizeof(double),ppt->error_message);
@@ -12001,7 +12487,7 @@ int perturbation_workspace_fill_ncdmfft(struct precision * ppr,
     ppw->eta_prime_prime_ncdmfft[index_tau] = 0.0;
     ppw->h_prime_prime_ncdmfft[index_tau] = 0.0;
     ppw->Hubble_ncdmfft[index_tau] = 0.0;
-  }
+  }*/
 
   /** - allocate the storage of the actual psis */
   class_alloc(ppw->psi_0_ncdmfft, N_qbin * sizeof(double *),ppt->error_message);
@@ -12054,15 +12540,15 @@ int perturbation_workspace_fill_ncdmfft(struct precision * ppr,
   }
 
   /** allocate tau_ncdmfft */
-  class_alloc(ppw->tau_ncdmfft_sampling, ppw->tau_ncdmfft_size * sizeof(double), ppt->error_message);
+  //class_alloc(ppw->tau_ncdmfft_sampling, ppw->tau_ncdmfft_size * sizeof(double), ppt->error_message);
 
   /** allocate a_ncdmfft */
-  class_alloc(ppw->a_ncdmfft, ppw->tau_ncdmfft_size * sizeof(double), ppt->error_message);
+  //class_alloc(ppw->a_ncdmfft, ppw->tau_ncdmfft_size * sizeof(double), ppt->error_message);
 
   /**  Sample the tau_ncdmfft_sampling array */
   for (int index_tau=0; index_tau<ppw->tau_ncdmfft_size; index_tau++) {
 	
-  	 if (index_tau <= (int) (ppw->tau_ncdmfft_size/2)){
+  	 /*if (index_tau <= (int) (ppw->tau_ncdmfft_size/2)){
         tau = log(tau_ini) + log(1000/tau_ini)/( (int) (ppw->tau_ncdmfft_size/2) )*index_tau;
         tau = exp(tau);
   	 }
@@ -12074,9 +12560,11 @@ int perturbation_workspace_fill_ncdmfft(struct precision * ppr,
 	if (index_tau == 0) tau = tau_ini;
 	if (index_tau == ppw->tau_ncdmfft_size-1) tau = tau_xi_max;
 
+    */
     // TODO: can we sample in a better way?
-    ppw->tau_ncdmfft_sampling[index_tau] = tau;
+    //ppw->tau_ncdmfft_sampling[index_tau] = tau;
     // call and interpolate background values
+    tau = ppw->tau_ncdmfft_sampling[index_tau];
     class_call(background_at_tau(pba,
                                   tau,
                                   long_info,
@@ -12086,8 +12574,7 @@ int perturbation_workspace_fill_ncdmfft(struct precision * ppr,
                 pba->error_message,
                 ppt->error_message);
 
-    ppw->a_ncdmfft[index_tau] = pvecback[pba->index_bg_a];
-    
+    //ppw->a_ncdmfft[index_tau] = pvecback[pba->index_bg_a];
     index_nq = 0;
     for (int index_n=0; index_n<pba->N_ncdm; index_n++) {
       for (int index_q=0; index_q<pba->q_size_ncdm[index_n]; index_q++) {
@@ -12122,12 +12609,6 @@ int perturbation_workspace_free_ncdmfft(struct perturbations * ppt,
                                         struct perturbations_workspace * ppw
                                         )
 {
-  free(ppw->eta_prime_ncdmfft);
-  free(ppw->h_prime_ncdmfft);
-  free(ppw->eta_prime_prime_ncdmfft);
-  free(ppw->h_prime_prime_ncdmfft);
-  free(ppw->Hubble_ncdmfft);
-
   for (int intex_n=0;intex_n<pba->N_ncdm;intex_n++){
     free(ppw->rho_delta_ncdm_ncdmfft[intex_n]);
     free(ppw->rho_delta_ncdm_ncdmfft_spline[intex_n]);
@@ -12138,6 +12619,14 @@ int perturbation_workspace_free_ncdmfft(struct perturbations * ppt,
     free(ppw->delta_p_ncdm_ncdmfft[intex_n]);
     free(ppw->delta_p_ncdm_ncdmfft_spline[intex_n]);
   }
+  free(ppw->rho_delta_ncdm_ncdmfft);
+  free(ppw->rho_delta_ncdm_ncdmfft_spline);
+  free(ppw->rho_plus_p_theta_ncdm_ncdmfft);
+  free(ppw->rho_plus_p_theta_ncdm_ncdmfft_spline);
+  free(ppw->rho_plus_p_shear_ncdm_ncdmfft);
+  free(ppw->rho_plus_p_shear_ncdm_ncdmfft_spline);
+  free(ppw->delta_p_ncdm_ncdmfft);
+  free(ppw->delta_p_ncdm_ncdmfft_spline);
 
   int N_qbin = 0; 
   for (int i = 0; i < pba->N_ncdm; i++) N_qbin += pba->q_size_ncdm[i];
@@ -12160,9 +12649,6 @@ int perturbation_workspace_free_ncdmfft(struct perturbations * ppt,
   free(ppw->xi_ncdmfft_sampling);
   free(ppw->KG1_maxq);
 
-  free(ppw->tau_ncdmfft_sampling);
-  free(ppw->a_ncdmfft);
-
   free(ppw->bigq_approx_done);
   free(ppw->index_bigq);
 
@@ -12171,3 +12657,2089 @@ int perturbation_workspace_free_ncdmfft(struct perturbations * ppt,
 
 }
 
+/** 
+ * deallocates the fft objects from the workspace
+ * */
+int perturbation_workspace_free_fft(struct perturbations * ppt,
+                                        struct background * pba,
+                                        struct perturbations_workspace * ppw
+                                        )
+{
+  free(ppw->eta_prime_ncdmfft);
+  free(ppw->h_prime_ncdmfft);
+  free(ppw->eta_prime_prime_ncdmfft);
+  free(ppw->h_prime_prime_ncdmfft);
+  free(ppw->Hubble_ncdmfft);
+  free(ppw->eta_prime_ncdmfft_spline);
+  free(ppw->h_prime_ncdmfft_spline);
+  free(ppw->eta_prime_prime_ncdmfft_spline);
+  free(ppw->h_prime_prime_ncdmfft_spline);
+  free(ppw->Hubble_ncdmfft_spline);
+
+  free(ppw->tau_ncdmfft_sampling);
+  free(ppw->a_ncdmfft);
+  
+  return _SUCCESS_;
+}
+
+int perturbation_workspace_fill_ddmfft(struct precision * ppr,
+                                        struct background * pba,
+                                        struct perturbations * ppt,
+                                        struct perturbations_workspace * ppw,
+                                        double k
+                                        )
+{
+  if (pba->has_ddm == _FALSE_) 
+    return _SUCCESS_;
+
+  ppw->N_G_ddm = 1000;
+  ppw->xi_G_ddm = ppt->xi_G2[0];
+  ppw->w8_G_ddm = ppt->w8_G2[0];
+
+  if (k>0.1){
+    ppw->N_G_ddm = 5000;
+    ppw->xi_G_ddm = ppt->xi_G2[1];
+    ppw->w8_G_ddm = ppt->w8_G2[1];
+  }
+
+  if (k>0.1) ppw->N_a_step = (int) (5*(k/0.1));
+  else ppw->N_a_step = 5;
+  ppw->N_a_step *= 10;
+  ppw->N_a_ddm   = ppw->N_a_step*(pba->index_q_max_ddm_lin-pba->index_q_min_ddm_lin+1)+1;
+  int Na = ppw->N_a_ddm;
+  class_alloc(ppw->a_ddmfft_lin, Na * sizeof(double), ppt->error_message);
+
+  for (int iq=pba->index_q_min_ddm_lin; iq<=pba->index_q_max_ddm_lin; iq++){
+    double a_iq, a_iq_next;
+    a_iq = pba->a_ddm_q_lin[iq];
+    if (iq==pba->index_q_max_ddm_lin) a_iq_next = 1.;
+    else a_iq_next = pba->a_ddm_q_lin[iq+1];
+    for (int i=0;i<ppw->N_a_step;i++) ppw->a_ddmfft_lin[ppw->N_a_step*(iq-pba->index_q_min_ddm_lin)+i] = a_iq + (a_iq_next-a_iq)/ppw->N_a_step*i;
+  }
+
+  ppw->a_ddmfft_lin[Na-1] = 1.;
+  int Nq = pba->N_q_ddm_lin;
+  int Ntau = ppw->tau_ncdmfft_size;
+
+  /* Allocate xi(q,τ) for both decay products */
+  class_alloc(ppw->xi_ddmfft_sampling_lin, 2 * sizeof(double **), ppt->error_message);
+  class_alloc(ppw->xi_ddmfft_sampling_lin[0], Nq * sizeof(double *), ppt->error_message);
+  class_alloc(ppw->xi_ddmfft_sampling_lin[1], Nq * sizeof(double *), ppt->error_message);
+
+  for (int index_q = pba->index_q_min_ddm_lin; index_q < pba->index_q_max_ddm_lin+1; index_q++) {
+	int Na_q = ppw->N_a_step*(pba->index_q_max_ddm_lin-index_q+1)+1;
+    class_alloc(ppw->xi_ddmfft_sampling_lin[0][index_q], Na_q * sizeof(double), ppt->error_message);
+    class_alloc(ppw->xi_ddmfft_sampling_lin[1][index_q], Na_q * sizeof(double), ppt->error_message);
+  }
+
+  /* Allocate a-grid for both decay products */
+  class_alloc(ppw->a_ddmfft_interp_lin, 2 * sizeof(double **), ppt->error_message);
+  for (int index_d=0;index_d<2;index_d++) class_alloc(ppw->a_ddmfft_interp_lin[index_d], Nq * sizeof(double *), ppt->error_message);
+
+  for (int index_d=0;index_d<2;index_d++) {
+    for (int index_q = pba->index_q_min_ddm_lin; index_q < pba->index_q_max_ddm_lin+1; index_q++) {
+      class_alloc(ppw->a_ddmfft_interp_lin[index_d][index_q], ppw->N_G_ddm * sizeof(double), ppt->error_message);
+    }
+  }
+
+  /* Allocate ψ_ℓ(q,τ) containers – lin grid */
+  class_alloc(ppw->Df_0_ddmfft_lin,        2*sizeof(double **), ppt->error_message);
+  class_alloc(ppw->Df_1_ddmfft_lin,        2*sizeof(double **), ppt->error_message);
+  class_alloc(ppw->Df_2_ddmfft_lin,        2*sizeof(double **), ppt->error_message);
+  class_alloc(ppw->Df_0_ddmfft_spline_lin, 2*sizeof(double **), ppt->error_message);
+  class_alloc(ppw->Df_1_ddmfft_spline_lin, 2*sizeof(double **), ppt->error_message);
+  class_alloc(ppw->Df_2_ddmfft_spline_lin, 2*sizeof(double **), ppt->error_message);
+
+  for (int index_d = 0; index_d < 2; index_d++){
+    class_alloc(ppw->Df_0_ddmfft_lin[index_d],        Nq*sizeof(double *), ppt->error_message);
+    class_alloc(ppw->Df_1_ddmfft_lin[index_d],        Nq*sizeof(double *), ppt->error_message);
+    class_alloc(ppw->Df_2_ddmfft_lin[index_d],        Nq*sizeof(double *), ppt->error_message);
+    class_alloc(ppw->Df_0_ddmfft_spline_lin[index_d], Nq*sizeof(double *), ppt->error_message);
+    class_alloc(ppw->Df_1_ddmfft_spline_lin[index_d], Nq*sizeof(double *), ppt->error_message);
+    class_alloc(ppw->Df_2_ddmfft_spline_lin[index_d], Nq*sizeof(double *), ppt->error_message);
+
+    for (int index_q = 0; index_q < Nq; index_q++) {
+      class_alloc(ppw->Df_0_ddmfft_lin[index_d][index_q], 2*ppw->N_G_ddm * sizeof(double), ppt->error_message);
+      class_alloc(ppw->Df_1_ddmfft_lin[index_d][index_q], 2*ppw->N_G_ddm * sizeof(double), ppt->error_message);
+      class_alloc(ppw->Df_2_ddmfft_lin[index_d][index_q], 2*ppw->N_G_ddm * sizeof(double), ppt->error_message);
+      class_alloc(ppw->Df_0_ddmfft_spline_lin[index_d][index_q], ppw->N_G_ddm * sizeof(double), ppt->error_message);
+      class_alloc(ppw->Df_1_ddmfft_spline_lin[index_d][index_q], ppw->N_G_ddm * sizeof(double), ppt->error_message);
+      class_alloc(ppw->Df_2_ddmfft_spline_lin[index_d][index_q], ppw->N_G_ddm * sizeof(double), ppt->error_message);
+
+      for (int it = 0; it < ppw->N_G_ddm; it++) {
+        ppw->Df_0_ddmfft_lin[index_d][index_q][it] = 0.0;
+        ppw->Df_1_ddmfft_lin[index_d][index_q][it] = 0.0;
+        ppw->Df_2_ddmfft_lin[index_d][index_q][it] = 0.0;
+        ppw->Df_0_ddmfft_lin[index_d][index_q][it+ppw->N_G_ddm] = 0.0;
+        ppw->Df_1_ddmfft_lin[index_d][index_q][it+ppw->N_G_ddm] = 0.0;
+        ppw->Df_2_ddmfft_lin[index_d][index_q][it+ppw->N_G_ddm] = 0.0;
+        ppw->Df_0_ddmfft_spline_lin[index_d][index_q][it] = 0.0;
+        ppw->Df_1_ddmfft_spline_lin[index_d][index_q][it] = 0.0;
+        ppw->Df_2_ddmfft_spline_lin[index_d][index_q][it] = 0.0;
+      }
+    }
+  }
+
+  /* DDM perturbation δχ(k,τ) sampled on same τ-grid */
+  class_alloc(ppw->delta_chi_ddmfft,      2*Ntau * sizeof(double), ppt->error_message);
+  class_alloc(ppw->delta_chi_ddmfft_spline, Ntau * sizeof(double), ppt->error_message);
+
+  for (int it = 0; it < Ntau; it++){
+    ppw->delta_chi_ddmfft[it]        = 0.0;
+    ppw->delta_chi_ddmfft[it+Ntau]   = 0.0;
+    ppw->delta_chi_ddmfft_spline[it] = 0.0;
+  }
+
+  /* Allocate decay product stress–energy arrays */
+  /* spline workspaces (1 line per function) */
+  class_alloc(ppw->rho_delta_ddmfft,               ppw->N_d_ddm * sizeof(double *), ppt->error_message);
+  class_alloc(ppw->rho_plus_p_theta_ddmfft,        ppw->N_d_ddm * sizeof(double *), ppt->error_message);
+  class_alloc(ppw->rho_plus_p_shear_ddmfft,        ppw->N_d_ddm * sizeof(double *), ppt->error_message);
+  class_alloc(ppw->delta_p_ddmfft,                 ppw->N_d_ddm * sizeof(double *), ppt->error_message);
+  class_alloc(ppw->rho_delta_ddmfft_spline,        ppw->N_d_ddm * sizeof(double *), ppt->error_message);
+  class_alloc(ppw->rho_plus_p_theta_ddmfft_spline, ppw->N_d_ddm * sizeof(double *), ppt->error_message);
+  class_alloc(ppw->rho_plus_p_shear_ddmfft_spline, ppw->N_d_ddm * sizeof(double *), ppt->error_message);
+  class_alloc(ppw->delta_p_ddmfft_spline,          ppw->N_d_ddm * sizeof(double *), ppt->error_message);
+
+  for (int id = 0; id < ppw->N_d_ddm; id++){
+    class_alloc(ppw->rho_delta_ddmfft[id],               2*Na * sizeof(double), ppt->error_message);
+    class_alloc(ppw->rho_plus_p_theta_ddmfft[id],        2*Na * sizeof(double), ppt->error_message);
+    class_alloc(ppw->rho_plus_p_shear_ddmfft[id],        2*Na * sizeof(double), ppt->error_message);
+    class_alloc(ppw->delta_p_ddmfft[id],                 2*Na * sizeof(double), ppt->error_message);
+    class_alloc(ppw->rho_delta_ddmfft_spline[id],          Na * sizeof(double), ppt->error_message);
+    class_alloc(ppw->rho_plus_p_theta_ddmfft_spline[id],   Na * sizeof(double), ppt->error_message);
+    class_alloc(ppw->rho_plus_p_shear_ddmfft_spline[id],   Na * sizeof(double), ppt->error_message);
+    class_alloc(ppw->delta_p_ddmfft_spline[id],            Na * sizeof(double), ppt->error_message);
+
+    for (int it = 0; it < Na; it++) {
+      ppw->rho_delta_ddmfft[id][it]               = 0.0;
+      ppw->rho_delta_ddmfft[id][Na+it]            = 0.0;
+      ppw->rho_delta_ddmfft_spline[id][it]        = 0.0;
+      ppw->rho_plus_p_theta_ddmfft[id][it]        = 0.0;
+      ppw->rho_plus_p_theta_ddmfft[id][Na+it]     = 0.0;
+      ppw->rho_plus_p_theta_ddmfft_spline[id][it] = 0.0;
+      ppw->rho_plus_p_shear_ddmfft[id][it]        = 0.0;
+      ppw->rho_plus_p_shear_ddmfft[id][Na+it]     = 0.0;
+      ppw->rho_plus_p_shear_ddmfft_spline[id][it] = 0.0;
+      ppw->delta_p_ddmfft[id][it]                 = 0.0;
+      ppw->delta_p_ddmfft[id][Na+it]              = 0.0;
+      ppw->delta_p_ddmfft_spline[id][it]          = 0.0;
+    }
+  }
+  
+  /* -----------------------------------------------------------
+   * Build xi(k,τ,q) = k * chi_ddm(τ,q) by reading background
+   * ----------------------------------------------------------- */
+
+  double *pvecback;
+  int long_info  = pba->bg_size;
+  int inter_mode = inter_normal;
+  int last_index_back = 0;
+
+  class_alloc(pvecback, long_info * sizeof(double), ppt->error_message);
+  double *chi1_ini, *chi2_ini;
+  class_alloc(chi1_ini,        (pba->index_q_max_ddm_lin+1) * sizeof(double), ppt->error_message);
+  class_alloc(chi2_ini,        (pba->index_q_max_ddm_lin+1) * sizeof(double), ppt->error_message);
+ 
+  /* Linear q's */
+  for (int index_q = pba->index_q_min_ddm_lin; index_q < pba->index_q_max_ddm_lin+1; index_q++) {
+    double aq = pba->a_ddm_q_lin[index_q];
+    double z = 1./aq-1.;
+    class_call(background_at_z(pba,
+                               z,
+                               long_info,
+                               inter_mode,
+                               &last_index_back,
+                               pvecback),
+               pba->error_message,
+               ppt->error_message);
+    chi1_ini[index_q] = pvecback[pba->index_bg_chi_ddm_d1_lin + index_q];
+    chi2_ini[index_q] = pvecback[pba->index_bg_chi_ddm_d2_lin + index_q];
+  }
+
+  for (int it = 0; it < Na; it++) {
+    double a = ppw->a_ddmfft_lin[it];
+    double z = 1./a-1.;
+
+    class_call(background_at_z(pba,
+                               z,
+                               long_info,
+                               inter_mode,
+                               &last_index_back,
+                               pvecback),
+               pba->error_message,
+               ppt->error_message);
+
+    for (int index_q = pba->index_q_min_ddm_lin; index_q < pba->index_q_max_ddm_lin+1; index_q++) {
+
+      double chi1 = pvecback[pba->index_bg_chi_ddm_d1_lin + index_q];
+      double chi2 = pvecback[pba->index_bg_chi_ddm_d2_lin + index_q];
+      int new_it = it - (index_q-pba->index_q_min_ddm_lin)*ppw->N_a_step;
+      if (new_it>=0){
+        ppw->xi_ddmfft_sampling_lin[0][index_q][new_it] = k * (chi1 - chi1_ini[index_q]);
+        ppw->xi_ddmfft_sampling_lin[1][index_q][new_it] = k * (chi2 - chi2_ini[index_q]);
+	  }
+    }
+  }
+  free(chi1_ini);
+  free(chi2_ini);
+
+  for (int index_d=0;index_d<ppw->N_d_ddm;index_d++){
+    for (int index_q = pba->index_q_min_ddm_lin; index_q < pba->index_q_max_ddm_lin+1; index_q++) {
+      int Na_q = ppw->N_a_step*(pba->index_q_max_ddm_lin-index_q+1)+1;
+
+      double *xi_array, *a_array;
+      xi_array = ppw->xi_ddmfft_sampling_lin[index_d][index_q];
+      a_array = ppw->a_ddmfft_interp_lin[index_d][index_q];
+      double xi_f = xi_array[Na_q-1]; 
+      int last_index;
+      ErrorMsg em;
+      for (int i=0;i<ppw->N_G_ddm;i++){
+        double xx = ppw->xi_G_ddm[i]*xi_f/_PI_; 
+        double a_;
+        if (xx>xi_f) xx = xi_f;
+        class_call(array_interpolate_linear(xi_array,
+                                            Na_q, ppw->a_ddmfft_lin + (index_q-pba->index_q_min_ddm_lin)*ppw->N_a_step,
+                                            1, xx, &last_index, &a_, 1, em),
+                   ppt->error_message, ppt->error_message);
+        a_array[i] = a_;
+      }
+    }
+  }
+
+  /* ═══════════════════════════════════════════════════════════════
+   * LOG-GRID: mirror of the lin block above
+   * ═══════════════════════════════════════════════════════════════ */
+  if (pba->N_q_ddm_log>0){ 
+    ppw->N_a_ddm_log = ppw->N_a_step*(pba->index_q_max_ddm_log-pba->index_q_min_ddm_log+1)+1;
+    int Na_log = ppw->N_a_ddm_log;
+    int Nq_log = pba->N_q_ddm_log;
+
+    /* 1. Build a_ddmfft_log */
+    class_alloc(ppw->a_ddmfft_log, Na_log*sizeof(double), ppt->error_message);
+    for (int iq = pba->index_q_min_ddm_log; iq <= pba->index_q_max_ddm_log; iq++) {
+      double a_iq      = pba->a_ddm_q_log[iq];
+      double a_iq_next = (iq == pba->index_q_max_ddm_log)
+                         ? 1. : pba->a_ddm_q_log[iq+1];
+      for (int i = 0; i < ppw->N_a_step; i++)
+        ppw->a_ddmfft_log[ppw->N_a_step*(iq-pba->index_q_min_ddm_log)+i] = exp(log(a_iq) + (log(a_iq_next)-log(a_iq))/ppw->N_a_step * i);
+    }
+    ppw->a_ddmfft_log[Na_log-1] = 1.;
+
+    /* 2. Allocate xi_ddmfft_sampling_log and a_ddmfft_interp_log */
+    class_alloc(ppw->xi_ddmfft_sampling_log,    2*sizeof(double **), ppt->error_message);
+    class_alloc(ppw->xi_ddmfft_sampling_log[0], Nq_log*sizeof(double *), ppt->error_message);
+    class_alloc(ppw->xi_ddmfft_sampling_log[1], Nq_log*sizeof(double *), ppt->error_message);
+    for (int index_q = pba->index_q_min_ddm_log;
+             index_q < pba->index_q_max_ddm_log+1; index_q++) {
+      int Na_q = ppw->N_a_step*(pba->index_q_max_ddm_log-index_q+1)+1;
+      class_alloc(ppw->xi_ddmfft_sampling_log[0][index_q], Na_q*sizeof(double), ppt->error_message);
+      class_alloc(ppw->xi_ddmfft_sampling_log[1][index_q], Na_q*sizeof(double), ppt->error_message);
+    }
+    class_alloc(ppw->a_ddmfft_interp_log, 2*sizeof(double **), ppt->error_message);
+    for (int index_d = 0; index_d < 2; index_d++) {
+      class_alloc(ppw->a_ddmfft_interp_log[index_d], Nq_log*sizeof(double *), ppt->error_message);
+      for (int index_q = pba->index_q_min_ddm_log;
+               index_q < pba->index_q_max_ddm_log+1; index_q++)
+        class_alloc(ppw->a_ddmfft_interp_log[index_d][index_q], ppw->N_G_ddm*sizeof(double), ppt->error_message);
+    }
+
+    /* 3. Allocate Df_log arrays */
+    class_alloc(ppw->Df_0_ddmfft_log,        2*sizeof(double **), ppt->error_message);
+    class_alloc(ppw->Df_1_ddmfft_log,        2*sizeof(double **), ppt->error_message);
+    class_alloc(ppw->Df_2_ddmfft_log,        2*sizeof(double **), ppt->error_message);
+    class_alloc(ppw->Df_0_ddmfft_spline_log, 2*sizeof(double **), ppt->error_message);
+    class_alloc(ppw->Df_1_ddmfft_spline_log, 2*sizeof(double **), ppt->error_message);
+    class_alloc(ppw->Df_2_ddmfft_spline_log, 2*sizeof(double **), ppt->error_message);
+  
+    for (int index_d = 0; index_d < 2; index_d++) {
+      class_alloc(ppw->Df_0_ddmfft_log[index_d],        Nq_log*sizeof(double *), ppt->error_message);
+      class_alloc(ppw->Df_1_ddmfft_log[index_d],        Nq_log*sizeof(double *), ppt->error_message);
+      class_alloc(ppw->Df_2_ddmfft_log[index_d],        Nq_log*sizeof(double *), ppt->error_message);
+      class_alloc(ppw->Df_0_ddmfft_spline_log[index_d], Nq_log*sizeof(double *), ppt->error_message);
+      class_alloc(ppw->Df_1_ddmfft_spline_log[index_d], Nq_log*sizeof(double *), ppt->error_message);
+      class_alloc(ppw->Df_2_ddmfft_spline_log[index_d], Nq_log*sizeof(double *), ppt->error_message);
+
+      for (int index_q = 0; index_q < Nq_log; index_q++) {
+        class_alloc(ppw->Df_0_ddmfft_log[index_d][index_q],        2*ppw->N_G_ddm*sizeof(double), ppt->error_message);
+        class_alloc(ppw->Df_1_ddmfft_log[index_d][index_q],        2*ppw->N_G_ddm*sizeof(double), ppt->error_message);
+        class_alloc(ppw->Df_2_ddmfft_log[index_d][index_q],        2*ppw->N_G_ddm*sizeof(double), ppt->error_message);
+        class_alloc(ppw->Df_0_ddmfft_spline_log[index_d][index_q], ppw->N_G_ddm*sizeof(double),   ppt->error_message);
+        class_alloc(ppw->Df_1_ddmfft_spline_log[index_d][index_q], ppw->N_G_ddm*sizeof(double),   ppt->error_message);
+        class_alloc(ppw->Df_2_ddmfft_spline_log[index_d][index_q], ppw->N_G_ddm*sizeof(double),   ppt->error_message);
+        for (int it = 0; it < ppw->N_G_ddm; it++) {
+          ppw->Df_0_ddmfft_log[index_d][index_q][it]               = 0.0;
+          ppw->Df_1_ddmfft_log[index_d][index_q][it]               = 0.0;
+          ppw->Df_2_ddmfft_log[index_d][index_q][it]               = 0.0;
+          ppw->Df_0_ddmfft_log[index_d][index_q][it+ppw->N_G_ddm] = 0.0;
+          ppw->Df_1_ddmfft_log[index_d][index_q][it+ppw->N_G_ddm] = 0.0;
+          ppw->Df_2_ddmfft_log[index_d][index_q][it+ppw->N_G_ddm] = 0.0;
+          ppw->Df_0_ddmfft_spline_log[index_d][index_q][it]        = 0.0;
+          ppw->Df_1_ddmfft_spline_log[index_d][index_q][it]        = 0.0;
+          ppw->Df_2_ddmfft_spline_log[index_d][index_q][it]        = 0.0;
+        }
+      }
+    }
+
+    /* 4. Allocate log stress-energy arrays */
+
+    class_alloc(ppw->rho_delta_ddmfft_log,               ppw->N_d_ddm*sizeof(double *), ppt->error_message);
+    class_alloc(ppw->rho_plus_p_theta_ddmfft_log,        ppw->N_d_ddm*sizeof(double *), ppt->error_message);
+    class_alloc(ppw->rho_plus_p_shear_ddmfft_log,        ppw->N_d_ddm*sizeof(double *), ppt->error_message);
+    class_alloc(ppw->delta_p_ddmfft_log,                 ppw->N_d_ddm*sizeof(double *), ppt->error_message);
+    class_alloc(ppw->rho_delta_ddmfft_spline_log,        ppw->N_d_ddm*sizeof(double *), ppt->error_message);
+    class_alloc(ppw->rho_plus_p_theta_ddmfft_spline_log, ppw->N_d_ddm*sizeof(double *), ppt->error_message);
+    class_alloc(ppw->rho_plus_p_shear_ddmfft_spline_log, ppw->N_d_ddm*sizeof(double *), ppt->error_message);
+    class_alloc(ppw->delta_p_ddmfft_spline_log,          ppw->N_d_ddm*sizeof(double *), ppt->error_message);
+
+    for (int id = 0; id < ppw->N_d_ddm; id++) {
+      class_alloc(ppw->rho_delta_ddmfft_log[id],              2*Na_log*sizeof(double), ppt->error_message);
+      class_alloc(ppw->rho_plus_p_theta_ddmfft_log[id],       2*Na_log*sizeof(double), ppt->error_message);
+      class_alloc(ppw->rho_plus_p_shear_ddmfft_log[id],       2*Na_log*sizeof(double), ppt->error_message);
+      class_alloc(ppw->delta_p_ddmfft_log[id],                2*Na_log*sizeof(double), ppt->error_message);
+      class_alloc(ppw->rho_delta_ddmfft_spline_log[id],         Na_log*sizeof(double), ppt->error_message);
+      class_alloc(ppw->rho_plus_p_theta_ddmfft_spline_log[id],  Na_log*sizeof(double), ppt->error_message);
+      class_alloc(ppw->rho_plus_p_shear_ddmfft_spline_log[id],  Na_log*sizeof(double), ppt->error_message);
+      class_alloc(ppw->delta_p_ddmfft_spline_log[id],           Na_log*sizeof(double), ppt->error_message);
+      for (int it = 0; it < Na_log; it++) {
+        ppw->rho_delta_ddmfft_log[id][it]               = 0.0;
+	    ppw->rho_delta_ddmfft_log[id][Na_log+it]        = 0.0;
+        ppw->rho_delta_ddmfft_spline_log[id][it]        = 0.0;
+        ppw->rho_plus_p_theta_ddmfft_log[id][it]        = 0.0;
+        ppw->rho_plus_p_theta_ddmfft_log[id][Na_log+it] = 0.0;
+        ppw->rho_plus_p_theta_ddmfft_spline_log[id][it] = 0.0;
+        ppw->rho_plus_p_shear_ddmfft_log[id][it]        = 0.0;
+        ppw->rho_plus_p_shear_ddmfft_log[id][Na_log+it] = 0.0;
+        ppw->rho_plus_p_shear_ddmfft_spline_log[id][it] = 0.0;
+        ppw->delta_p_ddmfft_log[id][it]                 = 0.0;
+        ppw->delta_p_ddmfft_log[id][Na_log+it]          = 0.0;
+        ppw->delta_p_ddmfft_spline_log[id][it]          = 0.0;
+      }
+    }
+
+    /* 5. Build xi_sampling_log from background chi trajectories */
+    double *chi1_ini_log, *chi2_ini_log;
+    class_alloc(chi1_ini_log, (pba->index_q_max_ddm_log+1)*sizeof(double), ppt->error_message);
+    class_alloc(chi2_ini_log, (pba->index_q_max_ddm_log+1)*sizeof(double), ppt->error_message);
+
+    for (int index_q = pba->index_q_min_ddm_log; index_q < pba->index_q_max_ddm_log+1; index_q++) {
+      double aq = pba->a_ddm_q_log[index_q];
+      double z  = 1./aq - 1.;
+      class_call(background_at_z(pba, z, long_info, inter_mode, &last_index_back, pvecback),
+                 pba->error_message, ppt->error_message);
+      chi1_ini_log[index_q] = pvecback[pba->index_bg_chi_ddm_d1_log + index_q];
+      chi2_ini_log[index_q] = pvecback[pba->index_bg_chi_ddm_d2_log + index_q];
+    }
+
+    for (int it = 0; it < Na_log; it++) {
+      double a = ppw->a_ddmfft_log[it];
+      double z = 1./a - 1.;
+      class_call(background_at_z(pba, z, long_info, inter_mode, &last_index_back, pvecback),
+                 pba->error_message, ppt->error_message);
+      for (int index_q = pba->index_q_min_ddm_log; index_q < pba->index_q_max_ddm_log+1; index_q++) {
+        double chi1 = pvecback[pba->index_bg_chi_ddm_d1_log + index_q];
+        double chi2 = pvecback[pba->index_bg_chi_ddm_d2_log + index_q];
+        int new_it  = it - (index_q-pba->index_q_min_ddm_log)*ppw->N_a_step;
+        if (new_it >= 0) {
+          ppw->xi_ddmfft_sampling_log[0][index_q][new_it] = k * (chi1 - chi1_ini_log[index_q]);
+          ppw->xi_ddmfft_sampling_log[1][index_q][new_it] = k * (chi2 - chi2_ini_log[index_q]);
+        }
+      }
+    }
+    free(chi1_ini_log);
+    free(chi2_ini_log);
+
+    /* 6. Build a_ddmfft_interp_log (xi -> a mapping) */
+    for (int index_d = 0; index_d < ppw->N_d_ddm; index_d++) {
+      for (int index_q = pba->index_q_min_ddm_log; index_q < pba->index_q_max_ddm_log+1; index_q++) {
+        int Na_q = ppw->N_a_step*(pba->index_q_max_ddm_log-index_q+1)+1;
+        double *xi_array = ppw->xi_ddmfft_sampling_log[index_d][index_q];
+        double *a_array  = ppw->a_ddmfft_interp_log[index_d][index_q];
+        double xi_f = xi_array[Na_q-1];
+        int last_index_; ErrorMsg em;
+        for (int i = 0; i < ppw->N_G_ddm; i++) {
+          double xx = ppw->xi_G_ddm[i]*xi_f/_PI_;
+          double a_;
+          if (xx > xi_f) xx = xi_f;
+          class_call(array_interpolate_linear(xi_array,
+                       Na_q, ppw->a_ddmfft_log + (index_q-pba->index_q_min_ddm_log)*ppw->N_a_step,
+                       1, xx, &last_index_, &a_, 1, em),
+                       ppt->error_message, ppt->error_message);
+          a_array[i] = a_;
+        }
+      }
+    }
+  }
+
+  free(pvecback);
+
+  return _SUCCESS_;
+}
+
+/**
+ * Compute the Df_l with the ncdmfft method descibed in xxxx.xxxxx.
+ * 
+ *
+ * @param ppr                      Input: pointer to precision structure
+ * @param pba                      Input: pointer to background structure
+ * @param ppt                      Input: pointer to perturbation structure
+ * @param ppw                      Input/Output: in input, fixed parameters (e.g. indices); in output, Df_l
+ * @param k                        Input: wavenumber
+ */
+
+int perturbations_calculate_Df_ddmfft(struct precision * ppr,
+                                        struct background * pba,
+                                        struct perturbations * ppt,
+                                        struct perturbations_workspace * ppw,
+                                        double k) {
+
+  double q,q2,a2,s,dq;
+  double tau;
+  int last_index = 0;
+  ErrorMsg em = "Interpolation ddmfft error";
+
+  // looping over ncdm species (backward)
+  double m_chi_in_Tncdm_today;
+ 
+  for (int index_d = 0; index_d < ppw->N_d_ddm; index_d++) {
+
+    for (int index_tau=0; index_tau < ppw->N_a_ddm; index_tau++) {  
+      ppw->rho_delta_ddmfft[index_d][index_tau] = 0.;
+      ppw->rho_plus_p_theta_ddmfft[index_d][index_tau] = 0.;
+      ppw->rho_plus_p_shear_ddmfft[index_d][index_tau] = 0.;
+      ppw->delta_p_ddmfft[index_d][index_tau] = 0.;
+    }
+
+    if (index_d==0) m_chi_in_Tncdm_today = pba->epsilon_d1 / (pba->T_cmb * _eV_over_K_);
+    else m_chi_in_Tncdm_today = pba->epsilon_d2 / (pba->T_cmb * _eV_over_K_);
+
+    for (int index_q = pba->index_q_min_ddm_lin; index_q < pba->index_q_max_ddm_lin+1; index_q ++) {
+      double *Df_0, *Df_1, *Df_2;
+      q = pba->q_ddm_lin[index_q];
+      dq = pba->dq_ddm_lin[index_q];
+      s = pba->H0*sqrt(pow(q,2.)+pow(m_chi_in_Tncdm_today,2.))/(k*q)*(pba->Gamma_ddm/pba->H0);
+      Df_0 = ppw->Df_0_ddmfft_lin[index_d][index_q];
+      Df_1 = ppw->Df_1_ddmfft_lin[index_d][index_q];
+      Df_2 = ppw->Df_2_ddmfft_lin[index_d][index_q];
+
+      double start = omp_get_wtime();
+      if (s < 0.025){
+        class_call(perturbations_ddm_small_scale_approx(ppr, pba, ppt, ppw, k, index_d, index_q, 0, Df_0, Df_1, Df_2),ppt->error_message,ppt->error_message);
+	  }
+	  else{
+        class_call(perturbations_convolve_ddmfft(ppr, pba, ppt, ppw, k, index_d, index_q, 0, Df_0, Df_1, Df_2),ppt->error_message,ppt->error_message);
+	  }
+      class_call(perturbations_initial_condition_ddmfft(pba, ppt, ppw, k, index_d, index_q, 0, 0, Df_0),ppt->error_message,ppt->error_message);
+      class_call(perturbations_initial_condition_ddmfft(pba, ppt, ppw, k, index_d, index_q, 0, 1, Df_1),ppt->error_message,ppt->error_message);
+      class_call(perturbations_initial_condition_ddmfft(pba, ppt, ppw, k, index_d, index_q, 0, 2, Df_2),ppt->error_message,ppt->error_message);
+
+if (ppt->perturbations_verbose == 55){
+if ((k==0.00001) || (k==0.0001) || (k==0.001) || (k==0.01) || (k==0.1) || (k==1) || (k==10) || (k==100)){
+FILE *fout;            
+char file[200];
+sprintf(file, "output/G%e/Df_total_ddm_k%e_q%d_id%d_G%e_ep%e_ep%e_loop%d.dat",pba->Gamma_ddm,k,index_q,index_d,pba->Gamma_ddm,pba->epsilon_d1,pba->epsilon_d2,ppw->index_loop_ncdmfft);
+fout = fopen(file, "a");
+double xi_f = ppw->xi_ddmfft_sampling_lin[index_d][index_q][ppw->N_a_step*(pba->index_q_max_ddm_lin-index_q+1)];
+for (int i = 0; i < ppw->N_G_ddm; i++) {
+
+  double a = ppw->a_ddmfft_interp_lin[index_d][index_q][i];
+  double epsilon = sqrt(q*q+m_chi_in_Tncdm_today*m_chi_in_Tncdm_today*a*a);
+  fprintf(fout,"%e %e %e %e %e %e %e\n",q, ppw->xi_G_ddm[i]*xi_f/_PI_, a, epsilon, Df_0[i], Df_1[i], Df_2[i]);
+}
+fclose(fout);
+}}
+
+      double *a_array;
+	  a_array = ppw->a_ddmfft_interp_lin[index_d][index_q];
+      double end_convolve = omp_get_wtime();
+      class_call(array_spline_table_lines(a_array,
+                                          ppw->N_G_ddm,
+                                          ppw->Df_0_ddmfft_lin[index_d][index_q],
+                                          1,
+                                          ppw->Df_0_ddmfft_spline_lin[index_d][index_q],
+                                          _SPLINE_EST_DERIV_,
+                                          ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);
+      class_call(array_derive_spline(a_array,
+                                     ppw->N_G_ddm,
+                                     ppw->Df_0_ddmfft_lin[index_d][index_q],
+                                     ppw->Df_0_ddmfft_spline_lin[index_d][index_q],
+                                     1,
+                                     0,
+                                     ppw->N_G_ddm,
+                                     ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);  
+
+      class_call(array_spline_table_lines(a_array,
+                                          ppw->N_G_ddm,
+                                          ppw->Df_1_ddmfft_lin[index_d][index_q],
+                                          1,
+                                          ppw->Df_1_ddmfft_spline_lin[index_d][index_q],
+                                          _SPLINE_EST_DERIV_,
+                                          ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);
+      class_call(array_derive_spline(a_array,
+                                     ppw->N_G_ddm,
+                                     ppw->Df_1_ddmfft_lin[index_d][index_q],
+                                     ppw->Df_1_ddmfft_spline_lin[index_d][index_q],
+                                     1,
+                                     0,
+                                     ppw->N_G_ddm,
+                                     ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);  
+
+      class_call(array_spline_table_lines(a_array,
+                                          ppw->N_G_ddm,
+                                          ppw->Df_2_ddmfft_lin[index_d][index_q],
+                                          1,
+                                          ppw->Df_2_ddmfft_spline_lin[index_d][index_q],
+                                          _SPLINE_EST_DERIV_,
+                                          ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);
+      class_call(array_derive_spline(a_array,
+                                     ppw->N_G_ddm,
+                                     ppw->Df_2_ddmfft_lin[index_d][index_q],
+                                     ppw->Df_2_ddmfft_spline_lin[index_d][index_q],
+                                     1,
+                                     0,
+                                     ppw->N_G_ddm,
+                                     ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);  
+      double end_interp1 = omp_get_wtime();
+
+      double T0_eV = pba->T_cmb * _eV_over_K_; 
+      q2 = q*q;
+
+      int Na = ppw->N_a_step*(pba->index_q_max_ddm_lin-index_q+1)+1;
+      for (int index_a=0; index_a < Na; index_a++) {
+        double Df_0_temp, Df_1_temp, Df_2_temp;
+        double a = ppw->a_ddmfft_lin[index_a + ppw->N_a_ddm - Na];
+        double a2 = a*a;
+	    double prefactor = 4.*_PI_*T0_eV*_Mpc_inv_over_eV_*pow(a,-4.);
+        double epsilon = sqrt(q2+m_chi_in_Tncdm_today*m_chi_in_Tncdm_today*a2);
+		if (a >= a_array[0]){
+          if (a>a_array[ppw->N_G_ddm-1]) a=a_array[ppw->N_G_ddm-1];
+
+          class_call(array_interpolate_spline(a_array,
+                                              ppw->N_G_ddm,
+                                              ppw->Df_0_ddmfft_lin[index_d][index_q],
+                                              ppw->Df_0_ddmfft_spline_lin[index_d][index_q],
+                                              1,
+                                              a,
+                                              &last_index,
+                                              &Df_0_temp,
+                                              1,
+                                              em),
+                     ppt->error_message,
+                     ppt->error_message);
+
+          class_call(array_interpolate_spline(a_array,
+                                              ppw->N_G_ddm,
+                                              ppw->Df_1_ddmfft_lin[index_d][index_q],
+                                              ppw->Df_1_ddmfft_spline_lin[index_d][index_q],
+                                              1,
+                                              a,
+                                              &last_index,
+                                              &Df_1_temp,
+                                              1,
+                                              em),
+                     ppt->error_message,
+                     ppt->error_message);
+  
+          class_call(array_interpolate_spline(a_array,
+                                              ppw->N_G_ddm,
+                                              ppw->Df_2_ddmfft_lin[index_d][index_q],
+                                              ppw->Df_2_ddmfft_spline_lin[index_d][index_q],
+                                              1,
+                                              a,
+                                              &last_index,
+                                              &Df_2_temp,
+                                              1,
+                                              em),
+                     ppt->error_message,
+                     ppt->error_message);
+          double ln_astart = log(pba->a_start_ddm);
+          double ln_a = log(a); 
+          double weight = (ln_a-ln_astart)/(0.-ln_astart);
+          if (a<1e-2) weight = 0.;
+          else weight = (ln_a-log(1e-2))/(0.-log(1e-2));
+		  if (pba->N_q_ddm_log<0) weight=1.;
+
+          ppw->rho_delta_ddmfft[index_d][index_a + ppw->N_a_ddm - Na]        += prefactor*Df_0_temp*pow(q,2.)*epsilon*dq*weight;
+          ppw->rho_plus_p_theta_ddmfft[index_d][index_a + ppw->N_a_ddm - Na] += prefactor*k*Df_1_temp*pow(q,3.)*dq*weight;
+          ppw->rho_plus_p_shear_ddmfft[index_d][index_a + ppw->N_a_ddm - Na] += 2./3.*prefactor*Df_2_temp*pow(q,4.)/epsilon*dq*weight;
+          ppw->delta_p_ddmfft[index_d][index_a + ppw->N_a_ddm - Na]          += prefactor/3.*Df_0_temp*pow(q,4.)/epsilon*dq*weight;
+		}
+	  }
+      double end_interp2 = omp_get_wtime();
+      //if ((k==0.00001) || (k==0.0001) || (k==0.001) || (k==0.01) || (k==0.1) || (k==1) || (k==10) || (k==100)) printf("%e %d %d %e %e %e\n",k, index_d, index_q, end_convolve-start, end_interp1-end_convolve, end_interp2 - end_interp1);
+      //printf("%e %d %d %e %e %e\n",k, index_d, index_q, end_convolve-start, end_interp1-end_convolve, end_interp2 - end_interp1);
+    }
+  }
+
+if (ppt->perturbations_verbose == 50){
+if ((k==0.00001) || (k==0.0001) || (k==0.001) || (k==0.01) || (k==0.1) || (k==1) || (k==10) || (k==100) || (k==2.69439106546)){
+FILE *fout;            
+char file[200];
+sprintf(file, "output/G%e/ddm_perturbations_k%e_G%e_ep%e_ep%e_loop%d.dat",pba->Gamma_ddm,k,pba->Gamma_ddm,pba->epsilon_d1,pba->epsilon_d2,ppw->index_loop_ncdmfft);
+fout = fopen(file, "a");
+for (int i=0;i<ppw->N_a_ddm;i++){
+double a = ppw->a_ddmfft_lin[i]; 
+double rho_delta_ddmfft = ppw->rho_delta_ddmfft[0][i];
+double rho_plus_p_theta_ddmfft = ppw->rho_plus_p_theta_ddmfft[0][i];
+double rho_plus_p_shear_ddmfft = ppw->rho_plus_p_shear_ddmfft[0][i];
+double delta_p_ddmfft = ppw->delta_p_ddmfft[0][i];
+fprintf(fout,"%e %e %e %e %e\n",a, rho_delta_ddmfft, rho_plus_p_theta_ddmfft, rho_plus_p_shear_ddmfft, delta_p_ddmfft);
+}
+fclose(fout);}}
+
+  for (int index_d=0; index_d<ppw->N_d_ddm; index_d++){
+    class_call(array_spline_table_lines(ppw->a_ddmfft_lin,
+                                        ppw->N_a_ddm,
+                                        ppw->rho_delta_ddmfft[index_d],
+                                        1,
+                                        ppw->rho_delta_ddmfft_spline[index_d],
+                                        _SPLINE_EST_DERIV_,
+                                        ppt->error_message),
+               ppt->error_message,
+               ppt->error_message);
+
+    class_call(array_derive_spline(ppw->a_ddmfft_lin,
+                                   ppw->N_a_ddm,
+                                   ppw->rho_delta_ddmfft[index_d],
+                                   ppw->rho_delta_ddmfft_spline[index_d],
+                                   1,
+                                   0,
+                                   ppw->N_a_ddm,
+                                   ppt->error_message),
+               ppt->error_message,
+               ppt->error_message); 
+
+    class_call(array_spline_table_lines(ppw->a_ddmfft_lin,
+                                        ppw->N_a_ddm,
+                                        ppw->rho_plus_p_theta_ddmfft[index_d],
+                                        1,
+                                        ppw->rho_plus_p_theta_ddmfft_spline[index_d],
+                                        _SPLINE_EST_DERIV_,
+                                        ppt->error_message),
+               ppt->error_message,
+               ppt->error_message);
+
+    class_call(array_derive_spline(ppw->a_ddmfft_lin,
+                                   ppw->N_a_ddm,
+                                   ppw->rho_plus_p_theta_ddmfft[index_d],
+                                   ppw->rho_plus_p_theta_ddmfft_spline[index_d],
+                                   1,
+                                   0,
+                                   ppw->N_a_ddm,
+                                   ppt->error_message),
+               ppt->error_message,
+               ppt->error_message); 
+
+    class_call(array_spline_table_lines(ppw->a_ddmfft_lin,
+                                        ppw->N_a_ddm,
+                                        ppw->rho_plus_p_shear_ddmfft[index_d],
+                                        1,
+                                        ppw->rho_plus_p_shear_ddmfft_spline[index_d],
+                                        _SPLINE_EST_DERIV_,
+                                        ppt->error_message),
+               ppt->error_message,
+               ppt->error_message);
+
+    class_call(array_derive_spline(ppw->a_ddmfft_lin,
+                                   ppw->N_a_ddm,
+                                   ppw->rho_plus_p_shear_ddmfft[index_d],
+                                   ppw->rho_plus_p_shear_ddmfft_spline[index_d],
+                                   1,
+                                   0,
+                                   ppw->N_a_ddm,
+                                   ppt->error_message),
+               ppt->error_message,
+               ppt->error_message); 
+
+    class_call(array_spline_table_lines(ppw->a_ddmfft_lin,
+                                        ppw->N_a_ddm,
+                                        ppw->delta_p_ddmfft[index_d],
+                                        1,
+                                        ppw->delta_p_ddmfft_spline[index_d],
+                                        _SPLINE_EST_DERIV_,
+                                        ppt->error_message),
+               ppt->error_message,
+               ppt->error_message);
+
+    class_call(array_derive_spline(ppw->a_ddmfft_lin,
+                                   ppw->N_a_ddm,
+                                   ppw->delta_p_ddmfft[index_d],
+                                   ppw->delta_p_ddmfft_spline[index_d],
+                                   1,
+                                   0,
+                                   ppw->N_a_ddm,
+                                   ppt->error_message),
+               ppt->error_message,
+               ppt->error_message); 
+  }
+  /* ═══════════════════════════════════════════════════════════════
+   * LOG-GRID: q-loop mirroring the lin loop above
+   * ═══════════════════════════════════════════════════════════════ */
+
+  if (pba->N_q_ddm_log>0){ 
+
+    for (int index_d = 0; index_d < ppw->N_d_ddm; index_d++) {
+
+      for (int index_tau2 = 0; index_tau2 < ppw->N_a_ddm_log; index_tau2++) {
+        ppw->rho_delta_ddmfft_log[index_d][index_tau2]        = 0.;
+        ppw->rho_plus_p_theta_ddmfft_log[index_d][index_tau2] = 0.;
+        ppw->rho_plus_p_shear_ddmfft_log[index_d][index_tau2] = 0.;
+        ppw->delta_p_ddmfft_log[index_d][index_tau2]          = 0.;
+      }
+      double m_chi_in_Tncdm_today;
+      if (index_d == 0) m_chi_in_Tncdm_today = pba->epsilon_d1 / (pba->T_cmb * _eV_over_K_);
+      else               m_chi_in_Tncdm_today = pba->epsilon_d2 / (pba->T_cmb * _eV_over_K_);
+
+      for (int index_q = pba->index_q_min_ddm_log;index_q < pba->index_q_max_ddm_log+1; index_q++) {
+        double *Df_0 = ppw->Df_0_ddmfft_log[index_d][index_q];
+        double *Df_1 = ppw->Df_1_ddmfft_log[index_d][index_q];
+        double *Df_2 = ppw->Df_2_ddmfft_log[index_d][index_q];
+        dq  = pba->dq_ddm_log[index_q];
+        q  = pba->q_ddm_log[index_q];
+        q2 = q*q;
+        s   = pba->H0*sqrt(q*q + m_chi_in_Tncdm_today*m_chi_in_Tncdm_today)/(k*q)*(pba->Gamma_ddm/pba->H0);
+
+        if (s < 0.025) {
+          class_call(perturbations_ddm_small_scale_approx(ppr,pba,ppt,ppw,k,index_d,index_q,1,Df_0,Df_1,Df_2),ppt->error_message, ppt->error_message);
+        } else {
+          class_call(perturbations_convolve_ddmfft(ppr,pba,ppt,ppw,k,index_d,index_q,1,Df_0,Df_1,Df_2),ppt->error_message, ppt->error_message);
+        }
+
+        class_call(perturbations_initial_condition_ddmfft(pba,ppt,ppw,k,index_d,index_q,1,0,Df_0),ppt->error_message, ppt->error_message);
+        class_call(perturbations_initial_condition_ddmfft(pba,ppt,ppw,k,index_d,index_q,1,1,Df_1),ppt->error_message, ppt->error_message);
+        class_call(perturbations_initial_condition_ddmfft(pba,ppt,ppw,k,index_d,index_q,1,2,Df_2),ppt->error_message, ppt->error_message);
+
+        double *a_array = ppw->a_ddmfft_interp_log[index_d][index_q];
+
+        class_call(array_spline_table_lines(a_array,
+                                            ppw->N_G_ddm,
+                                            Df_0,
+                                            1,
+                                            ppw->Df_0_ddmfft_spline_log[index_d][index_q],
+                                            _SPLINE_EST_DERIV_,
+                                            ppt->error_message),
+                   ppt->error_message,
+                   ppt->error_message);
+
+        class_call(array_derive_spline(a_array,
+                                       ppw->N_G_ddm,
+                                       Df_0,
+                                       ppw->Df_0_ddmfft_spline_log[index_d][index_q],
+                                       1,
+                                       0,
+                                       ppw->N_G_ddm,
+                                       ppt->error_message),
+                   ppt->error_message,
+                   ppt->error_message);
+
+        class_call(array_spline_table_lines(a_array,
+                                            ppw->N_G_ddm,
+                                            Df_1,
+                                            1,
+                                            ppw->Df_1_ddmfft_spline_log[index_d][index_q],
+                                            _SPLINE_EST_DERIV_,
+                                            ppt->error_message),
+                   ppt->error_message,
+                   ppt->error_message);
+
+        class_call(array_derive_spline(a_array,
+                                       ppw->N_G_ddm,
+                                       Df_1,
+                                       ppw->Df_1_ddmfft_spline_log[index_d][index_q],
+                                       1, 
+                                       0,
+                                       ppw->N_G_ddm,
+                                       ppt->error_message),
+                   ppt->error_message,
+                   ppt->error_message);
+
+        class_call(array_spline_table_lines(a_array,
+                                            ppw->N_G_ddm,
+                                            Df_2,
+                                            1,
+                                            ppw->Df_2_ddmfft_spline_log[index_d][index_q],
+                                            _SPLINE_EST_DERIV_,
+                                            ppt->error_message),
+                   ppt->error_message,
+                   ppt->error_message);
+
+        class_call(array_derive_spline(a_array,
+                                       ppw->N_G_ddm,
+                                       Df_2,
+                                       ppw->Df_2_ddmfft_spline_log[index_d][index_q],
+                                       1,
+                                       0,
+                                       ppw->N_G_ddm,
+                                       ppt->error_message),
+                   ppt->error_message,
+                 ppt->error_message);
+
+        int Na = ppw->N_a_step*(pba->index_q_max_ddm_log-index_q+1)+1;
+
+        for (int index_a = 0; index_a < Na; index_a++) {
+          double a = ppw->a_ddmfft_log[index_a + ppw->N_a_ddm_log - Na];
+          double a2 = a*a;
+          double prefactor = 4.*_PI_*(pba->T_cmb*_eV_over_K_)*_Mpc_inv_over_eV_*pow(a,-4.);
+          double epsilon  = sqrt(q2 + m_chi_in_Tncdm_today*m_chi_in_Tncdm_today*a2);
+          if (a >= a_array[0]) {
+            a = (a > a_array[ppw->N_G_ddm-1]) ? a_array[ppw->N_G_ddm-1] : a;
+            double Df_0_temp,Df_1_temp,Df_2_temp;
+            class_call(array_interpolate_spline(a_array,
+                                                ppw->N_G_ddm,
+                                                Df_0,
+                                                ppw->Df_0_ddmfft_spline_log[index_d][index_q],
+                                                1,
+                                                a,
+                                                &last_index,
+                                                &Df_0_temp,
+                                                1,
+                                                em),
+                       ppt->error_message,
+                       ppt->error_message);
+
+            class_call(array_interpolate_spline(a_array,
+                                                ppw->N_G_ddm,
+                                                Df_1,
+                                                ppw->Df_1_ddmfft_spline_log[index_d][index_q],
+                                                1,
+                                                a,
+                                                &last_index,
+                                                &Df_1_temp,
+                                                1,
+                                                em),
+                       ppt->error_message,
+                       ppt->error_message);
+
+            class_call(array_interpolate_spline(a_array,
+                                                ppw->N_G_ddm,
+                                                Df_2,
+                                                ppw->Df_2_ddmfft_spline_log[index_d][index_q],
+                                                1,
+                                                a,
+                                                &last_index,
+                                                &Df_2_temp,
+                                                1,
+                                                em),
+                       ppt->error_message,
+                       ppt->error_message);
+
+            double ln_astart = log(pba->a_start_ddm);
+            double ln_a = log(a); 
+            double weight = (0-ln_a)/(0.-ln_astart);
+            if (a<1e-2) weight = 1.;
+            else weight = (0-ln_a)/(0.-log(1e-2));
+		  
+            ppw->rho_delta_ddmfft_log[index_d][index_a + ppw->N_a_ddm_log - Na]        += prefactor*Df_0_temp*pow(q,3.)*epsilon *dq*weight;
+            ppw->rho_plus_p_theta_ddmfft_log[index_d][index_a + ppw->N_a_ddm_log - Na] += prefactor*k*Df_1_temp*pow(q,4.)   *dq*weight;
+            ppw->rho_plus_p_shear_ddmfft_log[index_d][index_a + ppw->N_a_ddm_log - Na] += 2./3.*prefactor*Df_2_temp*pow(q,5.)/epsilon*dq*weight;
+            ppw->delta_p_ddmfft_log[index_d][index_a + ppw->N_a_ddm_log - Na]          += prefactor/3.*Df_0_temp*pow(q,5.)/epsilon*dq*weight;
+          }
+        }
+      }
+    }
+
+    for (int index_d=0; index_d<ppw->N_d_ddm; index_d++){
+
+      class_call(array_spline_table_lines(ppw->a_ddmfft_log,
+                                          ppw->N_a_ddm_log,
+                                          ppw->rho_delta_ddmfft_log[index_d],
+                                          1,
+                                          ppw->rho_delta_ddmfft_spline_log[index_d],
+                                          _SPLINE_EST_DERIV_,
+                                          ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);
+
+      class_call(array_derive_spline(ppw->a_ddmfft_log,
+                                     ppw->N_a_ddm_log,
+                                     ppw->rho_delta_ddmfft_log[index_d],
+                                     ppw->rho_delta_ddmfft_spline_log[index_d],
+                                     1,
+                                     0,
+                                     ppw->N_a_ddm_log,
+                                     ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);
+
+      class_call(array_spline_table_lines(ppw->a_ddmfft_log,
+                                          ppw->N_a_ddm_log,
+                                          ppw->rho_plus_p_theta_ddmfft_log[index_d],
+                                          1,
+                                          ppw->rho_plus_p_theta_ddmfft_spline_log[index_d],
+                                          _SPLINE_EST_DERIV_,
+                                          ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);
+
+      class_call(array_derive_spline(ppw->a_ddmfft_log,
+                                     ppw->N_a_ddm_log,
+                                     ppw->rho_plus_p_theta_ddmfft_log[index_d],
+                                     ppw->rho_plus_p_theta_ddmfft_spline_log[index_d],
+                                     1,
+                                     0,
+                                     ppw->N_a_ddm_log,
+                                     ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);
+
+      class_call(array_spline_table_lines(ppw->a_ddmfft_log,
+                                          ppw->N_a_ddm_log,
+                                          ppw->rho_plus_p_shear_ddmfft_log[index_d],
+                                          1,
+                                          ppw->rho_plus_p_shear_ddmfft_spline_log[index_d],
+                                          _SPLINE_EST_DERIV_,
+                                          ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);
+
+      class_call(array_derive_spline(ppw->a_ddmfft_log,
+                                     ppw->N_a_ddm_log,
+                                     ppw->rho_plus_p_shear_ddmfft_log[index_d],
+	                                 ppw->rho_plus_p_shear_ddmfft_spline_log[index_d],
+                                     1,
+                                     0,
+                                     ppw->N_a_ddm_log,
+                                     ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);
+
+      class_call(array_spline_table_lines(ppw->a_ddmfft_log,
+                                          ppw->N_a_ddm_log,
+                                          ppw->delta_p_ddmfft_log[index_d],
+                                          1,
+                                          ppw->delta_p_ddmfft_spline_log[index_d],
+                                          _SPLINE_EST_DERIV_,
+                                          ppt->error_message),
+                 ppt->error_message, 
+                 ppt->error_message);
+
+      class_call(array_derive_spline(ppw->a_ddmfft_log,
+                                     ppw->N_a_ddm_log,
+                                     ppw->delta_p_ddmfft_log[index_d],
+                                     ppw->delta_p_ddmfft_spline_log[index_d],
+                                     1,
+                                     0,
+                                     ppw->N_a_ddm_log,
+                                     ppt->error_message),
+                 ppt->error_message,
+                 ppt->error_message);
+    }
+  }
+
+  return _SUCCESS_;
+}
+
+int perturbations_initial_condition_ddmfft(
+  struct background * pba,
+  struct perturbations * ppt,
+  struct perturbations_workspace * ppw,
+  double k,
+  int index_d,
+  int index_q,
+  int set_index,
+  int ell,
+  double * accumulator
+)
+{
+  /* Select grid */
+  double ***xi_sampling, ***a_interp;
+  double *a_grid, *f0_arr;
+  int index_q_max, N_a_total;
+
+  if (set_index == 0) {
+    xi_sampling = ppw->xi_ddmfft_sampling_lin;
+    a_interp    = ppw->a_ddmfft_interp_lin;
+    a_grid      = ppw->a_ddmfft_lin;
+    f0_arr      = pba->f0_ddm_lin;
+    index_q_max = pba->index_q_max_ddm_lin;
+    N_a_total   = ppw->N_a_ddm;
+  } else {
+    xi_sampling = ppw->xi_ddmfft_sampling_log;
+    a_interp    = ppw->a_ddmfft_interp_log;
+    a_grid      = ppw->a_ddmfft_log;
+    f0_arr      = pba->f0_ddm_log;
+    index_q_max = pba->index_q_max_ddm_log;
+    N_a_total   = ppw->N_a_ddm_log;
+  }
+
+  int Na = ppw->N_a_step*(index_q_max - index_q + 1) + 1;
+  double * x = ppw->xi_G_ddm;
+  double a_ic = a_grid[N_a_total - Na];
+  double delta_chi_ic, eta_p_ic, h_p_ic, H_ic;
+  int last_index;
+  ErrorMsg em;
+  class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                      ppw->tau_ncdmfft_size,
+                                      ppw->h_prime_ncdmfft,
+                                      ppw->h_prime_ncdmfft_spline,
+                                      1,
+                                      a_ic,
+                                      &last_index,
+                                      &h_p_ic,
+                                      1,
+                                      em),
+             ppt->error_message,
+             ppt->error_message);
+
+  class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                      ppw->tau_ncdmfft_size,
+                                      ppw->eta_prime_ncdmfft,
+                                      ppw->eta_prime_ncdmfft_spline,
+                                      1,
+                                      a_ic,
+                                      &last_index,
+                                      &eta_p_ic,
+                                      1,
+                                      em),
+             ppt->error_message,
+             ppt->error_message);
+
+  class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                      ppw->tau_ncdmfft_size,
+                                      ppw->Hubble_ncdmfft,
+                                      ppw->Hubble_ncdmfft_spline,
+                                      1,
+                                      a_ic,
+                                      &last_index,
+                                      &H_ic,
+                                      1,
+                                      em),
+             ppt->error_message,
+             ppt->error_message);
+
+  class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                      ppw->tau_ncdmfft_size,
+                                      ppw->delta_chi_ddmfft,
+                                      ppw->delta_chi_ddmfft_spline,
+                                      1,
+                                      a_ic,
+                                      &last_index,
+                                      &delta_chi_ic,
+                                      1,
+                                      em),
+             ppt->error_message,
+             ppt->error_message);
+
+
+  double *a_array;
+  a_array = a_interp[index_d][index_q];
+  double xi_f = xi_sampling[index_d][index_q][Na-1];
+  double f0 = f0_arr[index_q];
+
+  for (int i = 0; i < ppw->N_G_ddm; i++) {
+    double xx = x[i]*xi_f/_PI_;
+    double j_ell, jpp_ell;
+    if (xx<1) {
+      derivative_of_spherical_bessel_expansion(0,ell,xx,&j_ell);
+      derivative_of_spherical_bessel_expansion(2,ell,xx,&jpp_ell);
+    }
+    else{
+      derivative_of_spherical_bessel(0,ell,xx,&j_ell);
+      derivative_of_spherical_bessel(2,ell,xx,&jpp_ell);
+    }
+    double ic_term = 0.;
+    ic_term += f0 * delta_chi_ic * j_ell;
+    ic_term += f0/(a_ic*H_ic) * (eta_p_ic * j_ell + (h_p_ic+6.*eta_p_ic)/2. * jpp_ell);;
+
+    accumulator[i] += ic_term;
+
+if (ppt->perturbations_verbose == 50){
+if ((k==0.00001) || (k==0.0001) || (k==0.001) || (k==0.01) || (k==0.1) || (k==1) || (k==10) || (k==100)){
+FILE *fout;            
+char file[200];
+sprintf(file, "output/G%e/Df_ini_ddm_k%e_q%d_id%d_G%e_ep%e_ep%e_ell%d_loop%d.dat",pba->Gamma_ddm,k,index_q,index_d,pba->Gamma_ddm,pba->epsilon_d1,pba->epsilon_d2,ell,ppw->index_loop_ncdmfft);
+fout = fopen(file, "a");
+fprintf(fout,"%e %e %e\n",xx, a_array[i], ic_term);
+fclose(fout);
+}
+}
+
+  }
+  return _SUCCESS_;
+}
+
+int perturbations_convolve_ddmfft(struct precision * ppr,
+                                   struct background * pba,
+                                   struct perturbations * ppt,
+                                   struct perturbations_workspace * ppw,
+                                   double k,
+                                   int index_d,
+                                   int index_q,
+                                   int set_index,
+                                   double * accumulator_0,
+                                   double * accumulator_1,
+                                   double * accumulator_2
+                                   ) {
+  if (pba->has_ddm == _FALSE_)
+    return _SUCCESS_;
+  /* Select grid-dependent quantities */
+  double *q_arr, *f0_arr, *df0_arr, *aq_arr;
+  double ***xi_sampling, ***a_interp;
+  double *a_grid;
+  int index_q_max, index_q_min, N_a_total;
+
+  if (set_index == 0) {
+    q_arr       = pba->q_ddm_lin;
+    f0_arr      = pba->f0_ddm_lin;
+    df0_arr     = pba->df0dlnq_ddm_lin;
+    aq_arr      = pba->a_ddm_q_lin;
+    xi_sampling = ppw->xi_ddmfft_sampling_lin;
+    a_interp    = ppw->a_ddmfft_interp_lin;
+    a_grid      = ppw->a_ddmfft_lin;
+    index_q_max = pba->index_q_max_ddm_lin;
+    index_q_min = pba->index_q_min_ddm_lin;
+    N_a_total   = ppw->N_a_ddm;
+  }
+  else {
+    q_arr       = pba->q_ddm_log;
+    f0_arr      = pba->f0_ddm_log;
+    df0_arr     = pba->df0dlnq_ddm_log;
+    aq_arr      = pba->a_ddm_q_log;
+    xi_sampling = ppw->xi_ddmfft_sampling_log;
+    a_interp    = ppw->a_ddmfft_interp_log;
+    a_grid      = ppw->a_ddmfft_log;
+    index_q_max = pba->index_q_max_ddm_log;
+    index_q_min = pba->index_q_min_ddm_log;
+    N_a_total   = ppw->N_a_ddm_log;
+  }
+
+  int N_G = ppw->N_G_ddm;
+  int N_G_freq = N_G*10+1;
+  int Na = ppw->N_a_step*(index_q_max - index_q + 1) + 1;
+  int N_out = N_G;
+
+  double q       = q_arr[index_q];
+  double f0      = f0_arr[index_q];
+  double df0_dlnq = df0_arr[index_q];
+  double aq      = aq_arr[index_q];
+
+  /* --- 1. Build G_d(τ;q) from metric + δχ + f0 --- */
+  int N_xi = Na;
+
+  /* Temporary arrays on τ-grid */
+  double *GA_of_tau, *GB_of_tau;
+  class_alloc(GA_of_tau, N_xi * sizeof(double), ppt->error_message);
+  class_alloc(GB_of_tau, N_xi * sizeof(double), ppt->error_message);
+
+  double *freq_G, *w8_freq_G;
+  double m;
+  double complex *KG, *KG_direct;
+  KG = (double complex *) malloc(sizeof(double complex) * (N_out*ppr->N_ell));
+  KG_direct = (double complex *) malloc(sizeof(double complex) * (N_out*ppr->N_ell));
+  double *KG0;
+  KG0 = (double *) malloc(sizeof(double) * (N_out*ppr->N_ell));
+  Gcoefficients * Acoeff;
+  Acoeff = (Gcoefficients *) malloc(sizeof(Gcoefficients));
+  Gcoefficients * Bcoeff;
+  Bcoeff = (Gcoefficients *) malloc(sizeof(Gcoefficients));
+          
+  double complex *G,*G_to_print,*finufft_G;
+  double xx, GG, *G_ori, *G0;
+  G = (double complex *) malloc(sizeof(double complex) * N_G*ppr->N_type_ddmfft);
+  G_to_print = (double complex *) malloc(sizeof(double complex) * N_G*ppr->N_type_ddmfft);
+  G_ori = (double *) malloc(sizeof(double) * N_G*ppr->N_type_ddmfft);
+  G0 = (double *) malloc(sizeof(double) * N_G*ppr->N_type_ddmfft);
+  finufft_G = (double complex *) malloc(sizeof(double complex) * N_G_freq*ppr->N_type_ddmfft);
+  double *xi_G_out;
+  xi_G_out = (double *) malloc(sizeof(double) * N_out);
+  double complex *integrand_G;
+  integrand_G = (double complex *) malloc(sizeof(double complex) * ((int) (ppr->N_ell*N_G_freq)));
+
+  freq_G = (double *) malloc(sizeof(double) * N_G_freq);
+  w8_freq_G = (double *) malloc(sizeof(double) * N_G_freq);
+  for (int i=0;i<(N_G_freq-1)/2+1;i++) {
+    freq_G[(N_G_freq-1)/2+i] = i/10.;
+    freq_G[(N_G_freq-1)/2-i] = -1.*i/10.;
+    w8_freq_G[(N_G_freq-1)/2+i] = 1./10.;
+    w8_freq_G[(N_G_freq-1)/2-i] = 1./10.;
+  }
+
+  double xi_i, xi_f, xi_i_p, xi_f_m, G_i, G_f, G_i_p, G_f_m, Gp_i, Gp_f;
+  double Dlogxi = 1e-3;
+  ErrorMsg em;
+  double *xi_array, *a_array;
+  int last_index;
+
+  if (index_d==0) m = pba->epsilon_d1 / (pba->T_cmb * _eV_over_K_);
+  else m = pba->epsilon_d2 / (pba->T_cmb * _eV_over_K_);
+
+  xi_array = xi_sampling[index_d][index_q];
+  a_array  = a_interp[index_d][index_q];
+
+  double time11 = omp_get_wtime(); 
+  for (int it = 0; it < N_xi; it++) {
+    double a   = a_grid[N_a_total - N_xi + it];
+    double eta_p,h_p,eps, H;
+    eps = sqrt(q*q + a*a*m*m);
+
+    class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                        ppw->tau_ncdmfft_size,
+                                        ppw->h_prime_ncdmfft,
+                                        ppw->h_prime_ncdmfft_spline,
+                                        1,
+                                        a,
+                                        &last_index,
+                                        &h_p,
+                                        1,
+                                        em),
+               ppt->error_message,
+               ppt->error_message);
+
+      class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                          ppw->tau_ncdmfft_size,
+                                          ppw->eta_prime_ncdmfft,
+                                          ppw->eta_prime_ncdmfft_spline,
+                                          1,
+                                          a,
+                                          &last_index,
+                                          &eta_p,
+                                          1,
+                                          em),
+                 ppt->error_message,
+                 ppt->error_message);
+
+    GB_of_tau[it] = (eps / (q * k)) * df0_dlnq * (- 0.5 * h_p - 3.0 * eta_p);
+
+    if (ppr->N_type_ddmfft==2){
+
+      GA_of_tau[it] = (eps / (q * k)) * df0_dlnq * (- eta_p);
+    }
+
+if (ppt->perturbations_verbose == 5){
+if ((k==0.00001) || (k==0.0001) || (k==0.001) || (k==0.01) || (k==0.1) || (k==1) || (k==10) || (k==100)){
+
+  double xi_;
+  class_call(array_interpolate_linear(
+                a_grid + (index_q - index_q_min)*ppw->N_a_step,
+                N_xi, xi_array,
+                1, a, &last_index, &xi_, 1, em), ppt->error_message, ppt->error_message);
+
+FILE *fout;            
+char file[200];
+sprintf(file, "output/G%e/GAB_ddm2_k%e_q%d_id%d_G%e_ep%e_ep%e_loop%d.dat",pba->Gamma_ddm,k,index_q,index_d,pba->Gamma_ddm,pba->epsilon_d1,pba->epsilon_d2,ppw->index_loop_ncdmfft);
+fout = fopen(file, "a");
+fprintf(fout,"%e %e %e %e %e\n",a,a,GA_of_tau[it],GB_of_tau[it],xi_);
+fclose(fout);
+}
+}
+  }
+  xi_i = xi_array[0]; xi_f = xi_array[N_xi-1];
+  xi_i_p = (xi_i + xi_array[1])/2.;
+  xi_f_m = fmax((xi_f + xi_array[N_xi-2])/2., xi_f*(1-Dlogxi));
+
+  double I10, I11, I12, I13, I14, I20, I21, I22, I23;
+  double J10, J11, J12, J13, J14, J20, J21, J22, J23;
+  I10 = I11 = I12 = I13 = I14 = I20 = I21 = I22 = I23 = 0;
+  J10 = J11 = J12 = J13 = J14 = J20 = J21 = J22 = J23 = 0;
+  KG_direct[0] = KG_direct[N_G] = KG_direct[N_G+N_G] = (complex double) 0.;
+  double time1 = omp_get_wtime(); 
+  for (int i=0;i<N_G-1;i++){
+    xx = ppw->xi_G_ddm[i]*xi_f/_PI_;
+    if (xx<1){
+      double xx_next = ppw->xi_G_ddm[i+1]*xi_f/_PI_;
+      double dxx = xx_next - xx;
+      double xx_prev = ppw->xi_G_ddm[i-1]*xi_f/_PI_;
+	  if (i==0) dxx = (xx_next - xx)/2.;
+	  else dxx = (xx_next - xx_prev)/2.;
+      if (xx>xi_f) xx=xi_f;
+
+      class_call(array_interpolate_linear(
+               xi_array,
+               N_xi, GB_of_tau,
+               1, xx, &last_index, &GG, 1, em), ppt->error_message, ppt->error_message);
+      I20 += GG*dxx;
+      I21 += xx*GG*dxx;
+      I22 += xx*xx*GG*dxx;
+      I23 += xx*xx*xx*GG*dxx;
+
+      J20 = I20;
+      J21 = xx*I20 - I21;
+      J22 = xx*xx*I20-2*xx*I21+I22;
+      J23 = xx*xx*xx*I20-3*xx*xx*I21+3*xx*I22-I23;
+
+      if (ppr->N_type_ddmfft==2){
+        class_call(array_interpolate_linear(
+                 xi_array,
+                 N_xi, GA_of_tau,
+                 1, xx, &last_index, &GG, 1, em), ppt->error_message, ppt->error_message);
+        I10 += GG*dxx;
+        I11 += xx*GG*dxx;
+        I12 += xx*xx*GG*dxx;
+        I13 += xx*xx*xx*GG*dxx;
+        I14 += xx*xx*xx*xx*GG*dxx;
+
+        J10 = I10;
+        J11 = xx*I10 - I11;
+        J12 = xx*xx*I10-2*xx*I11+I12;
+        J13 = xx*xx*xx*I10-3*xx*xx*I11+3*xx*I12-I13;
+        J14 = xx*xx*xx*xx*I10-4*xx*xx*xx*I11+6*xx*xx*I12-4*xx*I13 + I14;
+      }
+
+      KG_direct[i+1] = (complex double) (J10 - J12/6. - J20/3. + J22/10.);
+      KG_direct[i+1+N_G] = (complex double) (J11/3. - J13/30. - J21/5. + J23/42.);
+      KG_direct[i+1+N_G+N_G] = (complex double) (J12/15. - J14/210. + J20*2./15. - J22*2./35.);
+    }
+  }
+
+  if (xi_f<1){
+    for (int i=0;i<N_G*ppr->N_ell;i++) KG[i] = KG_direct[i];
+
+if (ppt->perturbations_verbose == 5){
+if ((k==0.00001) || (k==0.0001) || (k==0.001) || (k==0.01) || (k==0.1) || (k==1) || (k==10) || (k==100)){
+char file6_4[200];
+sprintf(file6_4, "output/G%e/KG_ddm2_k%e_q%d_id%d_G%e_ep%e_ep%e_loop%d.dat",pba->Gamma_ddm,k, index_q,index_d,pba->Gamma_ddm,pba->epsilon_d1,pba->epsilon_d2,ppw->index_loop_ncdmfft);
+FILE *fout6_4;
+fout6_4 = fopen(file6_4, "a");
+for (int i=0; i<N_out; i++) {
+double a_;
+xx = ppw->xi_G_ddm[i]*xi_f/_PI_;
+if (xx>xi_array[N_xi-1]) xx = xi_array[N_xi-1];
+  class_call(array_interpolate_linear(
+                xi_array,
+                N_xi, ppw->a_ddmfft_lin + (index_q-pba->index_q_min_ddm_lin)*ppw->N_a_step,
+                1, xx, &last_index, &a_, 1, em), ppt->error_message, ppt->error_message);
+fprintf(fout6_4,"%.12e %.12e %.12e %.12e %.12e %.12e %.12e %.12e\n", xx, creal(KG[i]), cimag(KG[i]), creal(KG[i+N_out]), cimag(KG[i+N_out]), creal(KG[i+2*N_out]), cimag(KG[i+2*N_out]), a_); 
+}
+fclose(fout6_4);
+
+char file4[200];
+sprintf(file4, "output/G%e/G_ddm2_k%e_q%d_id%d_G%e_ep%e_ep%e_loop%d.dat",pba->Gamma_ddm,k, index_q,index_d,pba->Gamma_ddm,pba->epsilon_d1,pba->epsilon_d2,ppw->index_loop_ncdmfft);
+FILE *fout4;
+fout4 = fopen(file4, "a");
+for (int i=0; i<N_G; i++) {
+xx = ppw->xi_G_ddm[i]*xi_f/_PI_;
+fprintf(fout4,"%.12e %.12e %.12e %.12e %.12e %.12e %.12e\n", xx, creal(G_to_print[i]), creal(G_to_print[i+N_G]), G_ori[i], G_ori[i+N_G], G0[i], G0[i+N_G]);
+}
+fclose(fout4);
+
+/*char file5[200];
+sprintf(file5, "output/G%e/GABxi_ddm2_k%e_q%d_id%d_G%e_ep%e_ep%e_loop%d.dat",pba->Gamma_ddm,k, index_q,index_d,pba->Gamma_ddm,pba->epsilon_d1,pba->epsilon_d2,ppw->index_loop_ncdmfft);
+FILE *fout5;
+fout5 = fopen(file5, "a");
+for (int i=0; i<N_xi; i++) {
+//fprintf(fout5,"%e %e %e %e\n", xi_array[i], a_array[i],GA_of_tau[i], GB_of_tau[i]);
+fprintf(fout5,"%e %e %e %e\n", xi_array[i], a_grid[N_a_total-N_xi+i], GA_of_tau[i], GB_of_tau[i]);
+}
+fclose(fout5);*/
+}}
+
+  }
+  else{
+    G_i = GB_of_tau[0]; G_f = GB_of_tau[N_xi-1];
+ 
+    class_call(array_interpolate_linear(xi_array, N_xi, GB_of_tau, 1, xi_i_p, &last_index, &G_i_p, 1, em),
+               ppt->error_message,
+               ppt->error_message);
+
+    Gp_i = (G_i_p - G_i)/xi_i_p;
+
+    class_call(array_interpolate_linear(xi_array, N_xi, GB_of_tau, 1, xi_f_m, &last_index, &G_f_m, 1, em),
+	           ppt->error_message,
+               ppt->error_message);
+
+    Gp_f = (G_f - G_f_m)/(xi_f-xi_f_m);
+          
+    G0_coeff2 (Bcoeff, xi_i, xi_f, G_i, Gp_i, G_f, Gp_f);
+    Acoeff->a1 = Acoeff->b1 = Acoeff->c1 = Acoeff->d1 = 0.;
+    Acoeff->a2 = Acoeff->b2 = Acoeff->c2 = Acoeff->d2 = 0.;
+
+    if (ppr->N_type_ddmfft==2){
+      G_i = GA_of_tau[0]; G_f = GA_of_tau[N_xi-1];
+      class_call(array_interpolate_linear(xi_array, N_xi, GA_of_tau, 1, xi_i_p, &last_index, &G_i_p, 1, em),
+                 ppt->error_message,
+                 ppt->error_message);
+
+      Gp_i = (G_i_p - G_i)/xi_i_p;
+
+      class_call(array_interpolate_linear(xi_array, N_xi, GA_of_tau, 1, xi_f_m, &last_index, &G_f_m, 1, em),
+                 ppt->error_message,
+                 ppt->error_message);
+
+      Gp_f = (G_f - G_f_m)/(xi_f - xi_f_m);
+      G0_coeff2 (Acoeff, xi_i, xi_f, G_i, Gp_i, G_f, Gp_f);
+    }
+       
+    for (int i=0;i<N_G;i++){
+      xx = ppw->xi_G_ddm[i]*xi_f/_PI_;
+      if (xx>xi_f) xx=xi_f;
+
+      class_call(array_interpolate_linear(xi_array, N_xi, GB_of_tau, 1, xx, &last_index, &GG, 1, em),
+                 ppt->error_message,
+                 ppt->error_message);
+
+      G[i] = (double complex) (GG - (Bcoeff->a1 + Bcoeff->b1*xx + Bcoeff->c1*xx*xx + Bcoeff->d1*xx*xx*xx));
+      G_to_print[i] = G[i];
+      G[i] = G[i]*ppw->w8_G_ddm[i]*xi_f/2;
+      G_ori[i] = GG;
+      G0[i] = Bcoeff->a1 + Bcoeff->b1*xx + Bcoeff->c1*xx*xx + Bcoeff->d1*xx*xx*xx;
+
+      if (ppr->N_type_ddmfft==2){
+        class_call(array_interpolate_linear(xi_array, N_xi, GA_of_tau, 1, xx, &last_index, &GG, 1, em),
+                   ppt->error_message,
+                   ppt->error_message);
+
+        G[i+N_G] = (double complex) (GG - (Acoeff->a1 + Acoeff->b1*xx + Acoeff->c1*xx*xx + Acoeff->d1*xx*xx*xx));
+        G_to_print[i+N_G] = G[i+N_G];
+        G[i+N_G] = G[i+N_G]*ppw->w8_G_ddm[i]*xi_f/2;
+        G_ori[i+N_G] = GG;
+        G0[i+N_G] = Acoeff->a1 + Acoeff->b1*xx + Acoeff->c1*xx*xx + Acoeff->d1*xx*xx*xx;
+      }
+    }
+if (ppt->perturbations_verbose == 5){
+if ((k==0.00001) || (k==0.0001) || (k==0.001) || (k==0.01) || (k==0.1) || (k==1) || (k==10) || (k==100)){
+char file4[200];
+sprintf(file4, "output/G%e/G_ddm2_k%e_q%d_id%d_G%e_ep%e_ep%e_loop%d.dat",pba->Gamma_ddm,k, index_q,index_d,pba->Gamma_ddm,pba->epsilon_d1,pba->epsilon_d2,ppw->index_loop_ncdmfft);
+FILE *fout4;
+fout4 = fopen(file4, "a");
+for (int i=0; i<N_G; i++) {
+xx = ppw->xi_G_ddm[i]*xi_f/_PI_;
+fprintf(fout4,"%.12e %.12e %.12e %.12e %.12e %.12e %.12e\n", xx, creal(G_to_print[i]), creal(G_to_print[i+N_G]), G_ori[i], G_ori[i+N_G], G0[i], G0[i+N_G]);
+}
+fclose(fout4);
+
+/*char file5[200];
+sprintf(file5, "output/G%e/GABxi_ddm2_k%e_q%d_id%d_G%e_ep%e_ep%e_loop%d.dat",pba->Gamma_ddm,k, index_q,index_d,pba->Gamma_ddm,pba->epsilon_d1,pba->epsilon_d2,ppw->index_loop_ncdmfft);
+FILE *fout5;
+fout5 = fopen(file5, "a");
+for (int i=0; i<N_xi; i++) {
+//fprintf(fout5,"%e %e %e %e\n", xi_array[i], a_array[i],GA_of_tau[i], GB_of_tau[i]);
+fprintf(fout5,"%e %e %e %e\n", xi_array[i], a_grid[N_a_total-N_xi+i], GA_of_tau[i], GB_of_tau[i]);
+}
+fclose(fout5);*/
+}
+}
+    for (int i=0;i<N_out;i++) xi_G_out[i] = ppw->xi_G_ddm[i];
+
+    finufft_setpts(ppw->r2c_plan_finufft_long, N_G, ppw->xi_G_ddm, NULL, NULL, N_G_freq, freq_G, NULL, NULL);
+    finufft_execute(ppw->r2c_plan_finufft_long, G, finufft_G);
+    finufft_setpts(ppw->c2r_plan_finufft_long, N_G_freq, freq_G, NULL, NULL, N_out, xi_G_out, NULL, NULL);
+
+    for (int i=0; i<N_out; i++) xi_G_out[i] = xi_G_out[i]*xi_f/_PI_;
+    if (xi_G_out[N_out-1]>xi_array[N_xi-1]) xi_G_out[N_out-1] = xi_array[N_xi-1];
+
+    compute_all_jffts(xi_f,N_G_freq,freq_G, xi_f, ppw->fft_kernels_ncdmfft_G2);
+
+    for (int ell=0;ell<ppr->N_ell;ell++){
+      for (int index_type=0;index_type<ppr->N_type_ddmfft;index_type++){
+        if (index_type == 0){
+          for (int i=0;i<N_G_freq;i++){
+            integrand_G[ell*N_G_freq+i] = finufft_G[index_type*N_G_freq+i] * ppw->fft_kernels_ncdmfft_G2[1][ell][i]/(2*_PI_)*(_PI_/xi_f) * w8_freq_G[i];
+          }
+        }
+        else {
+          for (int i=0;i<N_G_freq;i++) {
+            integrand_G[ell*N_G_freq+i] += finufft_G[index_type*N_G_freq+i] * ppw->fft_kernels_ncdmfft_G2[0][ell][i]/(2*_PI_)*(_PI_/xi_f) * w8_freq_G[i];
+          }
+        }
+      }
+    }
+  
+    for (int i=0;i<N_out*ppr->N_ell;i++) KG0[i] = 0;
+
+    compute_I0_vectorized_sum(xi_G_out, N_out, xi_f, xi_f, Acoeff, Bcoeff, KG0);
+
+    finufft_execute(ppw->c2r_plan_finufft_long, integrand_G, KG);
+
+    for (int i=0;i<N_out*ppr->N_ell;i++) KG[i] += (complex double) KG0[i];
+
+/*if (ppt->perturbations_verbose == 5){
+if ((k==0.00001) || (k==0.0001) || (k==0.001) || (k==0.01) || (k==0.1) || (k==1) || (k==10) || (k==100)){
+char file7[200];
+sprintf(file7, "output/G%e/KG0_ddm2_k%e_q%d_id%d_G%e_ep%e_ep%e_loop%d.dat",pba->Gamma_ddm,k, index_q,index_d,pba->Gamma_ddm,pba->epsilon_d1,pba->epsilon_d2,ppw->index_loop_ncdmfft);
+FILE *fout7;
+fout7 = fopen(file7, "a");
+for (int i=0; i<N_out; i++) {
+xx = ppw->xi_G_ddm[i]*xi_f/_PI_;
+fprintf(fout7,"%e %e %e %e\n", xx, KG0[i], KG0[i+N_out], KG0[i+2*N_out]); 
+}
+fclose(fout7);
+}}*/
+
+    for (int i=0;i<N_G-1;i++){
+      xx = ppw->xi_G_ddm[i]*xi_f/_PI_;
+      if (xx<1) {
+        KG[i] = KG_direct[i];
+        KG[i+N_G] = KG_direct[i+N_G];
+        KG[i+N_G+N_G] = KG_direct[i+N_G+N_G];
+      }
+    }
+
+if (ppt->perturbations_verbose == 5){
+if ((k==0.00001) || (k==0.0001) || (k==0.001) || (k==0.01) || (k==0.1) || (k==1) || (k==10) || (k==100)){
+char file6[200];
+sprintf(file6, "output/G%e/KG_ddm2_k%e_q%d_id%d_G%e_ep%e_ep%e_loop%d.dat",pba->Gamma_ddm,k, index_q,index_d,pba->Gamma_ddm,pba->epsilon_d1,pba->epsilon_d2,ppw->index_loop_ncdmfft);
+FILE *fout6;
+fout6 = fopen(file6, "a");
+for (int i=0; i<N_out; i++) {
+double a_;
+xx = ppw->xi_G_ddm[i]*xi_f/_PI_;
+if (xx>xi_array[N_xi-1]) xx = xi_array[N_xi-1];
+  class_call(array_interpolate_linear(
+                xi_array,
+                N_xi, ppw->a_ddmfft_lin + (index_q-pba->index_q_min_ddm_lin)*ppw->N_a_step,
+                1, xx, &last_index, &a_, 1, em), ppt->error_message, ppt->error_message);
+fprintf(fout6,"%.12e %.12e %.12e %.12e %.12e %.12e %.12e %.12e\n", xx, creal(KG[i]), cimag(KG[i]), creal(KG[i+N_out]), cimag(KG[i+N_out]), creal(KG[i+2*N_out]), cimag(KG[i+2*N_out]), a_); 
+}
+fclose(fout6);
+/*char file6_2[200];
+sprintf(file6_2, "output/G%e/Khat_ddm_k%e_q%d_id%d_G%e_ep%e_ep%e.dat",pba->Gamma_ddm,k, index_q,index_d,pba->Gamma_ddm,pba->epsilon_d1,pba->epsilon_d2);
+FILE *fout6_2;
+fout6_2 = fopen(file6_2, "a");
+for (int i=0; i<N_G_freq; i++) {
+fprintf(fout6_2,"%.12e %.12e %.12e %.12e %.12e %.12e %.12e %.12e %.12e %.12e %.12e %.12e %.12e %.12e\n", freq_G[i]*_PI_/xi_f, creal(ppw->fft_kernels_ncdmfft_G[0][0][i]),cimag(ppw->fft_kernels_ncdmfft_G2[0][0][i]), creal(ppw->fft_kernels_ncdmfft_G2[0][1][i]), cimag(ppw->fft_kernels_ncdmfft_G2[0][1][i]), creal(ppw->fft_kernels_ncdmfft_G2[0][2][i]),cimag(ppw->fft_kernels_ncdmfft_G2[0][2][i]), creal(ppw->fft_kernels_ncdmfft_G2[1][0][i]), cimag(ppw->fft_kernels_ncdmfft_G2[1][0][i]), creal(ppw->fft_kernels_ncdmfft_G2[1][1][i]), cimag(ppw->fft_kernels_ncdmfft_G2[1][1][i]), creal(ppw->fft_kernels_ncdmfft_G2[1][2][i]),cimag(ppw->fft_kernels_ncdmfft_G2[1][2][i]), xi_f);
+}
+fclose(fout6_2);*/
+}
+}
+
+  }
+
+  for (int i=0;i<N_G;i++){
+    accumulator_0[i] = creal(KG[i]);
+    accumulator_1[i] = creal(KG[i+N_G]);
+    accumulator_2[i] = creal(KG[i+N_G+N_G]);
+  }
+
+  free(KG);
+  free(KG_direct);
+  free(integrand_G);
+  free(xi_G_out);
+  free(freq_G);free(w8_freq_G);
+  free(finufft_G);
+  free(G);
+  free(G_to_print);
+  free(G_ori);
+  free(G0);
+  free(GA_of_tau);
+  free(GB_of_tau);
+  free(KG0);
+  free(Acoeff);
+  free(Bcoeff);
+
+  return _SUCCESS_;
+}
+
+int perturbations_ddm_small_scale_approx(
+  struct precision * ppr,
+  struct background * pba,
+  struct perturbations * ppt,
+  struct perturbations_workspace * ppw,
+  double k,
+  int index_d,
+  int index_q,
+  int set_index,
+  double * accumulator_0,
+  double * accumulator_1,
+  double * accumulator_2
+)
+{
+  /* Select grid-dependent quantities */
+  double *q_arr, *df0_arr;
+  double ***xi_sampling, ***a_interp;
+  double *a_grid;
+  int index_q_max, N_a_total;
+
+  if (set_index == 0) {
+    q_arr       = pba->q_ddm_lin;
+    df0_arr     = pba->df0dlnq_ddm_lin;
+    xi_sampling = ppw->xi_ddmfft_sampling_lin;
+    a_interp    = ppw->a_ddmfft_interp_lin;
+    a_grid      = ppw->a_ddmfft_lin;
+    index_q_max = pba->index_q_max_ddm_lin;
+    N_a_total   = ppw->N_a_ddm;
+  }
+  else {
+    q_arr       = pba->q_ddm_log;
+    df0_arr     = pba->df0dlnq_ddm_log;
+    xi_sampling = ppw->xi_ddmfft_sampling_log;
+    a_interp    = ppw->a_ddmfft_interp_log;
+    a_grid      = ppw->a_ddmfft_log;
+    index_q_max = pba->index_q_max_ddm_log;
+    N_a_total   = ppw->N_a_ddm_log;
+  }
+
+  double start = omp_get_wtime();
+  int ell;
+  double *accumulator;
+  double q, a, e, e_prime;
+
+  q = q_arr[index_q];
+  double df0dlnq = df0_arr[index_q];
+  double jell, djell, ddjell;
+
+  double m_chi_in_Tncdm_today;
+  if (index_d == 0) m_chi_in_Tncdm_today = pba->epsilon_d1 / (pba->T_cmb * _eV_over_K_);
+  else              m_chi_in_Tncdm_today = pba->epsilon_d2 / (pba->T_cmb * _eV_over_K_);
+
+  int Na = ppw->N_a_step*(index_q_max - index_q + 1) + 1;
+  double a_ic = a_grid[N_a_total - Na];
+  double e_ic = sqrt(q*q+pow(a_ic*m_chi_in_Tncdm_today,2.));
+  
+  double **j_array, **dj_array, **d2j_array;
+  double *xx;
+
+  double h_prime, h_pprime, eta_prime, eta_pprime, Hubble;
+  double h_prime_ic,h_pprime_ic,H_ic;
+  double Df0, Df1, Df2;
+  double factor = 1./(k*q)*df0dlnq;
+  double xi_f;
+  int idx;
+  ErrorMsg em;
+  int last_index;
+  double S, S_prime, S_ic, S_prime_ic;
+  double eta_prime_ic,eta_pprime_ic;
+  int last_idx;
+
+  class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                      ppw->tau_ncdmfft_size,
+                                      ppw->h_prime_ncdmfft,
+                                      ppw->h_prime_ncdmfft_spline,
+                                      1,
+                                      a_ic,
+                                      &last_index,
+                                      &h_prime_ic,
+                                      1,
+                                      em),
+             ppt->error_message,
+             ppt->error_message);
+
+  class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                      ppw->tau_ncdmfft_size,
+                                      ppw->h_prime_prime_ncdmfft,
+                                      ppw->h_prime_prime_ncdmfft_spline,
+                                      1,
+                                      a_ic,
+                                      &last_index,
+                                      &h_pprime_ic,
+                                      1,
+                                      em),
+             ppt->error_message,
+             ppt->error_message);
+
+  class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                      ppw->tau_ncdmfft_size,
+                                      ppw->eta_prime_ncdmfft,
+                                      ppw->eta_prime_ncdmfft_spline,
+                                      1,
+                                      a_ic,
+                                      &last_index,
+                                      &eta_prime_ic,
+                                      1,
+                                      em),
+             ppt->error_message,
+             ppt->error_message);
+
+  class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                      ppw->tau_ncdmfft_size,
+                                      ppw->eta_prime_prime_ncdmfft,
+                                      ppw->eta_prime_prime_ncdmfft_spline,
+                                      1,
+                                      a_ic,
+                                      &last_index,
+                                      &eta_pprime_ic,
+                                      1,
+                                      em),
+             ppt->error_message,
+             ppt->error_message);
+
+  class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                      ppw->tau_ncdmfft_size,
+                                      ppw->Hubble_ncdmfft,
+                                      ppw->Hubble_ncdmfft_spline,
+                                      1,
+                                      a_ic,
+                                      &last_index,
+                                      &H_ic,
+                                      1,
+                                      em),
+             ppt->error_message,
+             ppt->error_message);
+
+  double e_prime_ic = pow(m_chi_in_Tncdm_today,2.) / e_ic * pow(a_ic,3.) * H_ic;
+
+  int Na_q = ppw->N_a_step*(index_q_max - index_q + 1) + 1;
+  for (int index_tau=0;index_tau<ppw->N_G_ddm;index_tau++){
+    xi_f = xi_sampling[index_d][index_q][Na_q-1];
+    Df0=0;Df1=0;Df2=0;
+    a = a_interp[index_d][index_q][index_tau]; 
+    e = sqrt(q*q+pow(a*m_chi_in_Tncdm_today,2.));
+
+    class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                        ppw->tau_ncdmfft_size,
+                                        ppw->h_prime_ncdmfft,
+                                        ppw->h_prime_ncdmfft_spline,
+                                        1,
+                                        a,
+                                        &last_index,
+                                        &h_prime,
+                                        1,
+                                        em),
+               ppt->error_message,
+               ppt->error_message);
+
+    class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                        ppw->tau_ncdmfft_size,
+                                        ppw->h_prime_prime_ncdmfft,
+                                        ppw->h_prime_prime_ncdmfft_spline,
+                                        1,
+                                        a,
+                                        &last_index,
+                                        &h_pprime,
+                                        1,
+                                        em),
+               ppt->error_message,
+               ppt->error_message);
+
+    class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                        ppw->tau_ncdmfft_size,
+                                        ppw->eta_prime_ncdmfft,
+                                        ppw->eta_prime_ncdmfft_spline,
+                                        1,
+                                        a,
+                                        &last_index,
+                                        &eta_prime,
+                                        1,
+                                        em),
+               ppt->error_message,
+               ppt->error_message);
+
+    class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                        ppw->tau_ncdmfft_size,
+                                        ppw->eta_prime_prime_ncdmfft,
+                                        ppw->eta_prime_prime_ncdmfft_spline,
+                                        1,
+                                        a,
+                                        &last_index,
+                                        &eta_pprime,
+                                        1,
+                                        em),
+               ppt->error_message,
+               ppt->error_message);
+
+    class_call(array_interpolate_spline(ppw->a_ncdmfft,
+                                        ppw->tau_ncdmfft_size,
+                                        ppw->Hubble_ncdmfft,
+                                        ppw->Hubble_ncdmfft_spline,
+                                        1,
+                                        a,
+                                        &last_index,
+                                        &Hubble,
+                                        1,
+                                        em),
+               ppt->error_message,
+               ppt->error_message);
+
+	e_prime = pow(m_chi_in_Tncdm_today,2.) / e * pow(a,3.) * Hubble;
+
+	S = df0dlnq*e/(k*q)*(h_prime+6*eta_prime)/2.;
+	S_prime = df0dlnq*e/pow(k*q,2.)*(e_prime*(h_prime+6*eta_prime)/2. + e*(h_pprime+6*eta_pprime)/2.);
+
+	S_ic = df0dlnq*e_ic/(k*q)*(h_prime_ic+6*eta_prime_ic)/2.;
+	S_prime_ic = df0dlnq*e_ic/pow(k*q,2.)*(e_prime_ic*(h_prime_ic+6*eta_prime_ic)/2. + e_ic*(h_pprime_ic+6*eta_pprime_ic)/2.);
+
+	if (xi_f < ppt->xx[4999]){
+
+      for (int i=0;i<2;i++){
+        ell = (double) i;
+        if (xi_f < ppt->xx[1]){
+          derivative_of_spherical_bessel_expansion(0,i,xi_f,&jell);
+          derivative_of_spherical_bessel_expansion(1,i,xi_f,&djell);
+          derivative_of_spherical_bessel_expansion(2,i,xi_f,&ddjell);
+        }
+        else{
+          class_call(array_interpolate_linear(ppt->xx, 5000, ppt->j_array[i], 1, xi_f, &last_index, &jell, 1, em),
+                     ppt->error_message,
+                     ppt->error_message);
+ 
+          class_call(array_interpolate_linear(ppt->xx, 5000, ppt->dj_array[i], 1, xi_f, &last_index, &djell, 1, em),
+                     ppt->error_message,
+                     ppt->error_message);
+
+          class_call(array_interpolate_linear(ppt->xx, 5000, ppt->d2j_array[i], 1, xi_f, &last_index, &ddjell, 1, em),
+                     ppt->error_message,
+                     ppt->error_message);
+        }
+
+		if (ell==0){
+			Df0 += -S_prime_ic*jell;
+			Df1 += -S_prime_ic*(-djell);
+			Df2 += -S_prime_ic*(3*ddjell+jell)/2.;
+		}
+		if (ell==1){
+			Df0 += S_ic * jell;
+			Df1 += S_ic * (-djell);
+			Df2 += S_ic * (3*ddjell+jell)/2.;
+		}
+	  }
+	  Df0 += S_prime;
+	  Df1 += S/3.;
+    }
+	else{
+      Df0 += S_prime;
+      Df1 += S/3.;
+	}
+    accumulator_0[index_tau] = Df0;
+    accumulator_1[index_tau] = Df1;
+    accumulator_2[index_tau] = Df2;
+  }
+
+  return _SUCCESS_;
+}
+
+int perturbation_workspace_free_ddmfft(
+        struct perturbations * ppt,
+        struct background * pba,
+        struct perturbations_workspace * ppw)
+{
+  if (pba->has_ddm == _FALSE_) return _SUCCESS_;
+
+  /* Free lin grid */
+  for (int index_d=0;index_d<2;index_d++){
+    for (int index_q = pba->index_q_min_ddm_lin; index_q < pba->index_q_max_ddm_lin+1; index_q++) {
+      free(ppw->xi_ddmfft_sampling_lin[index_d][index_q]);
+      free(ppw->a_ddmfft_interp_lin[index_d][index_q]);
+    }
+    for (int index_q = 0; index_q < ppw->N_q_ddm_lin; index_q++) {
+      free(ppw->Df_0_ddmfft_lin[index_d][index_q]);
+      free(ppw->Df_1_ddmfft_lin[index_d][index_q]);
+      free(ppw->Df_2_ddmfft_lin[index_d][index_q]);
+      free(ppw->Df_0_ddmfft_spline_lin[index_d][index_q]);
+      free(ppw->Df_1_ddmfft_spline_lin[index_d][index_q]);
+      free(ppw->Df_2_ddmfft_spline_lin[index_d][index_q]);
+    }
+    free(ppw->xi_ddmfft_sampling_lin[index_d]);
+    free(ppw->a_ddmfft_interp_lin[index_d]);
+    free(ppw->Df_0_ddmfft_lin[index_d]);
+    free(ppw->Df_1_ddmfft_lin[index_d]);
+    free(ppw->Df_2_ddmfft_lin[index_d]);
+    free(ppw->Df_0_ddmfft_spline_lin[index_d]);
+    free(ppw->Df_1_ddmfft_spline_lin[index_d]);
+    free(ppw->Df_2_ddmfft_spline_lin[index_d]);
+  }
+
+  for (int index_d=0;index_d<ppw->N_d_ddm;index_d++){
+    free(ppw->rho_delta_ddmfft[index_d]);
+    free(ppw->rho_delta_ddmfft_spline[index_d]);
+    free(ppw->rho_plus_p_theta_ddmfft[index_d]);
+    free(ppw->rho_plus_p_theta_ddmfft_spline[index_d]);
+    free(ppw->rho_plus_p_shear_ddmfft[index_d]);
+    free(ppw->rho_plus_p_shear_ddmfft_spline[index_d]);
+    free(ppw->delta_p_ddmfft[index_d]);
+    free(ppw->delta_p_ddmfft_spline[index_d]);
+  }
+  free(ppw->xi_ddmfft_sampling_lin);
+  free(ppw->a_ddmfft_interp_lin);
+  free(ppw->a_ddmfft_lin);
+  free(ppw->Df_0_ddmfft_lin);
+  free(ppw->Df_1_ddmfft_lin);
+  free(ppw->Df_2_ddmfft_lin);
+  free(ppw->Df_0_ddmfft_spline_lin);
+  free(ppw->Df_1_ddmfft_spline_lin);
+  free(ppw->Df_2_ddmfft_spline_lin);
+
+  free(ppw->rho_delta_ddmfft);
+  free(ppw->rho_delta_ddmfft_spline);
+  free(ppw->rho_plus_p_theta_ddmfft);
+  free(ppw->rho_plus_p_theta_ddmfft_spline);
+  free(ppw->rho_plus_p_shear_ddmfft);
+  free(ppw->rho_plus_p_shear_ddmfft_spline);
+  free(ppw->delta_p_ddmfft);
+  free(ppw->delta_p_ddmfft_spline);
+
+  /* Free log grid */
+  if (pba->N_q_ddm_log>0){
+    for (int index_d=0;index_d<2;index_d++){
+      for (int index_q = pba->index_q_min_ddm_log; index_q < pba->index_q_max_ddm_log+1; index_q++) {
+        free(ppw->xi_ddmfft_sampling_log[index_d][index_q]);
+        free(ppw->a_ddmfft_interp_log[index_d][index_q]);
+      }
+      for (int index_q = 0; index_q < ppw->N_q_ddm_log; index_q++) {
+        free(ppw->Df_0_ddmfft_log[index_d][index_q]);
+        free(ppw->Df_1_ddmfft_log[index_d][index_q]);
+        free(ppw->Df_2_ddmfft_log[index_d][index_q]);
+        free(ppw->Df_0_ddmfft_spline_log[index_d][index_q]);
+        free(ppw->Df_1_ddmfft_spline_log[index_d][index_q]);
+        free(ppw->Df_2_ddmfft_spline_log[index_d][index_q]);
+      }
+      free(ppw->xi_ddmfft_sampling_log[index_d]);
+      free(ppw->a_ddmfft_interp_log[index_d]);
+      free(ppw->Df_0_ddmfft_log[index_d]);
+      free(ppw->Df_1_ddmfft_log[index_d]);
+      free(ppw->Df_2_ddmfft_log[index_d]);
+      free(ppw->Df_0_ddmfft_spline_log[index_d]);
+      free(ppw->Df_1_ddmfft_spline_log[index_d]);
+      free(ppw->Df_2_ddmfft_spline_log[index_d]);
+    }
+    for (int index_d=0;index_d<ppw->N_d_ddm;index_d++){
+      free(ppw->rho_delta_ddmfft_log[index_d]);
+      free(ppw->rho_delta_ddmfft_spline_log[index_d]);
+      free(ppw->rho_plus_p_theta_ddmfft_log[index_d]);
+      free(ppw->rho_plus_p_theta_ddmfft_spline_log[index_d]);
+      free(ppw->rho_plus_p_shear_ddmfft_log[index_d]);
+      free(ppw->rho_plus_p_shear_ddmfft_spline_log[index_d]);
+      free(ppw->delta_p_ddmfft_log[index_d]);
+      free(ppw->delta_p_ddmfft_spline_log[index_d]);
+    }
+    free(ppw->xi_ddmfft_sampling_log);
+    free(ppw->a_ddmfft_interp_log);
+    free(ppw->a_ddmfft_log);
+    free(ppw->Df_0_ddmfft_log);
+    free(ppw->Df_1_ddmfft_log);
+    free(ppw->Df_2_ddmfft_log);
+    free(ppw->Df_0_ddmfft_spline_log);
+    free(ppw->Df_1_ddmfft_spline_log);
+    free(ppw->Df_2_ddmfft_spline_log);
+
+    free(ppw->rho_delta_ddmfft_log);
+    free(ppw->rho_delta_ddmfft_spline_log);
+    free(ppw->rho_plus_p_theta_ddmfft_log);
+    free(ppw->rho_plus_p_theta_ddmfft_spline_log);
+    free(ppw->rho_plus_p_shear_ddmfft_log);
+    free(ppw->rho_plus_p_shear_ddmfft_spline_log);
+    free(ppw->delta_p_ddmfft_log);
+    free(ppw->delta_p_ddmfft_spline_log);
+  }
+
+  free(ppw->delta_chi_ddmfft);
+  free(ppw->delta_chi_ddmfft_spline);
+
+  return _SUCCESS_;
+}
+
+
+
+
+/**
+ * @brief this function is called everytime a new k is loaded into workspace. It will calculate all quantities for the fft stuff
+ * 
+ * @param ppr 
+ * @param pba 
+ * @param ppt 
+ * @param ppw 
+ * @param k 
+ * @return int 
+ */
+
+int perturbation_workspace_fill_fft(struct precision * ppr,
+                                struct background * pba,
+                                struct perturbations * ppt,
+                                struct perturbations_workspace * ppw,
+                                double k,
+                                double tau_ini)
+{
+  /**
+   * workspace for fft
+   */
+  int first_index_back;
+  double * pvecback;
+  double tau;
+
+  ppw->tau_ini = tau_ini;
+
+  class_alloc(pvecback,pba->bg_size*sizeof(double),ppt->error_message);
+
+  // I found that the sampling size is almost proportional to k
+  ppw->tau_ncdmfft_size = MAX(ppr->N_tau_ncdmfft_size_min,ppr->N_tau_ncdmfft_size_scale*pow(k,0.5));
+  int idx;
+  if (k<=0.1) idx = 0;
+  else if (k<=1) idx = 1;
+  else if (k<=5) idx = 2;
+  else if (k<=50) idx = 3;
+  else idx = 4;
+  
+  if (idx==0) ppw->N_G2 = 1000;
+  else if (idx==1) ppw->N_G2 = 5000;
+  else if (idx==2) ppw->N_G2 = 25000;
+  else if (idx==3) ppw->N_G2 = 40000;
+  else if (idx==4) ppw->N_G2 = 80000;
+
+  ppw->xi_G2 = ppt->xi_G2[idx];
+  ppw->w8_G2 = ppt->w8_G2[idx];
+  // We need at least 2 points for the interpolation
+  if (ppw->tau_ncdmfft_size==1){
+    ppw->tau_ncdmfft_size = 2;
+  }
+
+  /** Allocate the arrays that will be used by the solver and the fft approach to communicate. 
+   * This depends in fact on the chosen k */
+
+  /** - allocate eta_prime and h_prime here (only 1 dim in tau, since k is fixed within each call) */
+  class_alloc(ppw->eta_prime_ncdmfft,2*ppw->tau_ncdmfft_size*sizeof(double),ppt->error_message);
+  class_alloc(ppw->h_prime_ncdmfft,2*ppw->tau_ncdmfft_size*sizeof(double),ppt->error_message);
+  class_alloc(ppw->eta_prime_prime_ncdmfft,2*ppw->tau_ncdmfft_size*sizeof(double),ppt->error_message);
+  class_alloc(ppw->h_prime_prime_ncdmfft,2*ppw->tau_ncdmfft_size*sizeof(double),ppt->error_message);
+  class_alloc(ppw->Hubble_ncdmfft,2*ppw->tau_ncdmfft_size*sizeof(double),ppt->error_message);
+
+  class_alloc(ppw->eta_prime_ncdmfft_spline,ppw->tau_ncdmfft_size*sizeof(double),ppt->error_message);
+  class_alloc(ppw->h_prime_ncdmfft_spline,ppw->tau_ncdmfft_size*sizeof(double),ppt->error_message);
+  class_alloc(ppw->eta_prime_prime_ncdmfft_spline,ppw->tau_ncdmfft_size*sizeof(double),ppt->error_message);
+  class_alloc(ppw->h_prime_prime_ncdmfft_spline,ppw->tau_ncdmfft_size*sizeof(double),ppt->error_message);
+  class_alloc(ppw->Hubble_ncdmfft_spline,ppw->tau_ncdmfft_size*sizeof(double),ppt->error_message);
+
+  for(int index_tau=0; index_tau<ppw->tau_ncdmfft_size; index_tau++){
+    ppw->eta_prime_ncdmfft[index_tau]                             = 0.0;
+    ppw->h_prime_ncdmfft[index_tau]                               = 0.0;
+    ppw->eta_prime_prime_ncdmfft[index_tau]                       = 0.0;
+    ppw->h_prime_prime_ncdmfft[index_tau]                         = 0.0;
+    ppw->Hubble_ncdmfft[index_tau]                                = 0.0;
+    ppw->eta_prime_ncdmfft[index_tau+ppw->tau_ncdmfft_size]       = 0.0;
+    ppw->h_prime_ncdmfft[index_tau+ppw->tau_ncdmfft_size]         = 0.0;
+    ppw->eta_prime_prime_ncdmfft[index_tau+ppw->tau_ncdmfft_size] = 0.0;
+    ppw->h_prime_prime_ncdmfft[index_tau+ppw->tau_ncdmfft_size]   = 0.0;
+    ppw->Hubble_ncdmfft[index_tau+ppw->tau_ncdmfft_size]          = 0.0;
+    ppw->eta_prime_ncdmfft_spline[index_tau]                      = 0.0;
+    ppw->h_prime_ncdmfft_spline[index_tau]                        = 0.0;
+    ppw->eta_prime_prime_ncdmfft_spline[index_tau]                = 0.0;
+    ppw->h_prime_prime_ncdmfft_spline[index_tau]                  = 0.0;
+    ppw->Hubble_ncdmfft_spline[index_tau]                         = 0.0;
+  }
+
+  /** allocate tau_ncdmfft */
+  class_alloc(ppw->tau_ncdmfft_sampling, ppw->tau_ncdmfft_size * sizeof(double), ppt->error_message);
+  /** allocate a_ncdmfft */
+  class_alloc(ppw->a_ncdmfft, ppw->tau_ncdmfft_size * sizeof(double), ppt->error_message);
+
+  /**  Sample the tau_ncdmfft_sampling array */
+  for (int index_tau=0; index_tau<ppw->tau_ncdmfft_size; index_tau++) {
+  	 if (index_tau <= (int) (ppw->tau_ncdmfft_size/2)){
+        tau = log(tau_ini) + log(1000/tau_ini)/( (int) (ppw->tau_ncdmfft_size/2) )*index_tau;
+        tau = exp(tau);
+  	 }
+  	  else{
+		  tau = tau_ini + 1000 + (pba->conformal_age - tau_ini - 1000)/( ppw->tau_ncdmfft_size - (int) (ppw->tau_ncdmfft_size/2) ) * (index_tau - (int) (ppw->tau_ncdmfft_size/2));
+	  }
+
+	if (tau >= pba->conformal_age) tau = pba->conformal_age;
+	if (index_tau == 0) tau = tau_ini;
+	if (index_tau == ppw->tau_ncdmfft_size-1) tau = pba->conformal_age;
+
+    ppw->tau_ncdmfft_sampling[index_tau] = tau;
+
+    class_call(background_at_tau(pba,
+                                 tau,
+                                 long_info,
+                                 inter_normal,
+                                 &first_index_back,
+                                 pvecback),
+               pba->error_message,
+               ppt->error_message);
+
+    ppw->a_ncdmfft[index_tau] = pvecback[pba->index_bg_a];
+  }
+
+  free(pvecback);
+
+  return _SUCCESS_;
+}

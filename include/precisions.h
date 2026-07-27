@@ -27,7 +27,8 @@ class_precision_parameter(tol_background_integration,double,1.e-10)
  * by this number multiplied by the timescale defined in
  * background_timescale (given by the sampling step)
  */
-class_precision_parameter(background_integration_stepsize,double,0.5)
+//class_precision_parameter(background_integration_stepsize,double,0.5)
+class_precision_parameter(background_integration_stepsize,double,1e-4)
 /**
  * Tolerance of the deviation of \f$ \Omega_r \f$ from 1 for which to start integration:
  * The starting point of integration will be chosen,
@@ -278,12 +279,14 @@ class_precision_parameter(xi_m,double,100.)  /**< Default value of xi where G1 a
 class_precision_parameter(N_type,int,2)
 class_precision_parameter(N_ell,int,3)
 
-class_precision_parameter(N_tau_ncdmfft_size_min,int,1000)  /**< Sample size of bessel functions in ncdmfft. */
+class_precision_parameter(N_tau_ncdmfft_size_min,int,1000)  
 class_precision_parameter(N_tau_ncdmfft_size_scale,int,10000)  /**< Number of tau sampling for ncdmfft */
 class_precision_parameter(l_max_ncdmfft,int,60)  /**< max l to truncate for ansatz ncdmfft loop */
 class_precision_parameter(kmin_ncdmfft,double,0.5)  /**< min k for ncdmfft */
 class_precision_parameter(print_ncdmfft,int,0)
 /**< whether printed. */
+
+class_precision_parameter(N_type_ddmfft,int,2)
 
 class_string_parameter(ncdmfft_debug_dir,"/../data/run_0","ncdmfft_debug_dir")  /**< TODO remove: debug only */
 

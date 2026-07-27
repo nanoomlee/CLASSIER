@@ -10,6 +10,24 @@
 #define sqr(x) ((x)*(x))
 #define cube(x) ((x)*(x)*(x))
 
+int G0_coeff2 (Gcoefficients * coeff, double xi_i, double xi_f, double G_i, double Gp_i, double G_f, double Gp_f) {
+
+    double DeltaG = G_f - G_i;
+    double DeltaGp = Gp_f - Gp_i;
+    double dGdx = (G_f - G_i)/(xi_f - xi_i);
+    double dxi = xi_f - xi_i;
+    double beta = -2.0*dGdx/dxi/dxi + (Gp_f + Gp_i)/dxi/dxi;
+    double xbeta = ( -DeltaGp /beta/dxi + xi_f + xi_i)/2.0;
+    double a = G_i - dGdx*xi_i - beta * xbeta *xi_i*xi_f;
+    double b = dGdx  + beta *(xbeta*xi_i + xi_i*xi_f + xi_f*xbeta);
+    double c = -beta * (xi_f + xi_i + xbeta);
+    double d = beta;
+	coeff->a1 = a; coeff->b1 = b; coeff->c1 = c; coeff->d1 = d;
+
+    return _SUCCESS_;
+}
+
+
 int G0_coeff (Gcoefficients * coeff, double xi_i, double xi_m, double xi_f, double G_i, double Gp_i, double G_m, double Gp_m, double G_f, double Gp_f) {
 
   double DeltaG = G_m - G_i;
@@ -48,21 +66,22 @@ int compute_I0_vectorized_sum(double *xi_list,          // xi's
                               Gcoefficients * Bcoeff,   // the coefficients for the B term
                               double *I0){
    
-  double ****calI;
+  long double ****calI;
   int n,l,index_type;
-  double xi,c0,s0,ci,si,Si0,Sii,c1,s1,xid,Si1;
-  double a, b, c, d, a2, b2, c2, d2;
+  double Si0, Sii, Si1;
+  long double xi,c0,s0,ci,si,c1,s1,xid;
+  long double a, b, c, d, a2, b2, c2, d2;
   ErrorMsg error_message;
 
   // Using Table II. in 2506.01956
 
-  calI = (double ****)malloc(4 * sizeof(double ***));
+  calI = (long double ****)malloc(4 * sizeof(long double ***));
   for (index_type = 0; index_type < 2; index_type++) {
-    calI[index_type] = (double ***)malloc(3 * sizeof(double **));
+    calI[index_type] = (long double ***)malloc(3 * sizeof(long double **));
     for (l = 0; l < 3; l++) {
-      calI[index_type][l] = (double **)malloc(4 * sizeof(double *));
+      calI[index_type][l] = (long double **)malloc(4 * sizeof(long double *));
       for (n = 0; n < 4; n++) {
-        calI[index_type][l][n] = (double *)malloc(3 * sizeof(double));
+        calI[index_type][l][n] = (long double *)malloc(3 * sizeof(long double));
       }
     }
   }
@@ -199,11 +218,19 @@ int compute_I0_vectorized_sum(double *xi_list,          // xi's
         else if (index_type==1){
           for (l=0;l<3;l++){
             if (l==0){
-              //  l=0    this is actually j_0''
-              calI[index_type][l][0][1] = c1 / xid - s1 / sqr(xid);
-              calI[index_type][l][1][1] = c1 - 2.0 * s1 / xid;
-              calI[index_type][l][2][1] = xid * c1 - 3.0 * s1 + 2.0 * Si1;
-              calI[index_type][l][3][1] = (xid * xid - 6.0) * c1 - 4.0 * xid * s1;
+              //if (xid>1){
+                //  l=0    this is actually j_0''
+                calI[index_type][l][0][1] = c1 / xid - s1 / sqr(xid);
+                calI[index_type][l][1][1] = c1 - 2.0 * s1 / xid;
+                calI[index_type][l][2][1] = xid * c1 - 3.0 * s1 + 2.0 * Si1;
+                calI[index_type][l][3][1] = (xid * xid - 6.0) * c1 - 4.0 * xid * s1;
+              //}
+              //else{
+              //  calI[index_type][l][0][1] = -xid/3. + pow(xid,3.)/30. - pow(xid,5.)/840.;
+              //  calI[index_type][l][1][1] = -1. - pow(xid,2.)/6. + pow(xid,4.)/40.;
+              //  calI[index_type][l][2][1] = -pow(xid,3.)/9. + pow(xid,5.)/50.;
+              //  calI[index_type][l][3][1] = -6 - pow(xid,4.)/12.;
+              //}
             }
             else if (l==1){
               //  l=1    this is actually j_1''
@@ -235,7 +262,8 @@ int compute_I0_vectorized_sum(double *xi_list,          // xi's
         a=Bcoeff->a1; b=Bcoeff->b1; c=Bcoeff->c1; d=Bcoeff->d1; a2=Bcoeff->a2; b2=Bcoeff->b2; c2=Bcoeff->c2; d2=Bcoeff->d2;
       }
       for (l=0;l<3;l++){
-        if(xi<=xi1) {
+        //if(xi<=xi1) {
+        if ((xi<=xi1)||(xi1==xi0)) {  // Additional condition needed for ddm case (due to precision, xi can be larger than xi1=xi0)
           I0[i+l*Nxi] += (a+b*xi+c*xi*xi+d*xi*xi*xi)*(calI[index_type][l][0][2]-calI[index_type][l][0][0]) 
               - (b+2.0*c*xi+3.0*d*xi*xi)*(calI[index_type][l][1][2]-calI[index_type][l][1][0]) + (c+3.0*d*xi)*(calI[index_type][l][2][2]-calI[index_type][l][2][0])
               - d*(calI[index_type][l][3][2]-calI[index_type][l][3][0]);
@@ -299,6 +327,8 @@ int compute_all_jffts(double x0,
   for (int i = N_mid; i < N; i++) {
     //k = (i-N_mid) * dk; // Current k value
     k = k_out[i]*_PI_/scale; // Current k value
+
+    //if ((i==N_mid) || (x0>-2)){
     cosine_integral ((k+1.0)*x0, &ci_p, error_message);
     cosine_integral (fabs(k-1.0)*x0, &ci_m,error_message);
     sine_integral ((k+1.0)*x0, &si_p,error_message);
@@ -321,6 +351,7 @@ int compute_all_jffts(double x0,
     ddj0_fft[i] = (-k*k * j0_fft[i] - J * k * (y*j0 -1.0)  - j1*y);
     ddj1_fft[i] = (-k*k * j1_fft[i] - J * k * y*j1 + (y * (j0-2.0*j2)/3.0 -1./3.0));
     ddj2_fft[i] = (-k*k * j2_fft[i] - J * k * y*j2 + (y * (2.0*j1-3.0*j3)/5.0 ));
+    //}
     if (i!=N_mid) {
       j0_fft[2*N_mid-i] = conj(j0_fft[i]);
       j1_fft[2*N_mid-i] = conj(j1_fft[i]);
@@ -331,7 +362,7 @@ int compute_all_jffts(double x0,
     }
   }
 
-  if (N%2==0) {
+  /*if (N%2==0) {
     //k = (N-N_mid)*dk;
     k = k_out[0]*_PI_/scale;
     cosine_integral ((k+1.0)*x0, &ci_p, error_message);
@@ -361,7 +392,7 @@ int compute_all_jffts(double x0,
     ddj1_fft[0] = conj(ddj1_fft[0]);
     ddj2_fft[0] = conj(ddj2_fft[0]);
 
-  }
+  }*/
   /* 
   if (N%2==0) N_mid = N/2;
   else N_mid = (N+1)/2;
@@ -460,6 +491,38 @@ int spherical_bessel_function(int l,
   return _SUCCESS_;
 }
 
+/**
+ * @brief calculates the n_th derivative of l_th spherical bessel function at point x, expanded around x=0. 
+ * 
+ * @param n 
+ * @param l 
+ * @param x 
+ * @param y 
+ * @return int 
+ */
+int derivative_of_spherical_bessel_expansion(int n,
+                                  int l,
+                                  double x,
+                                  double *y){
+  if ((n>2)||(l>2)) return _FAILURE_;
+
+  double x2 = pow(x,2.), x3 = pow(x,3.), x4 = pow(x,4.), x5 = pow(x,5.), x6 = pow(x,6.), x7 = pow(x,7.);
+  if (n==0){
+    if (l==0) *y = 1. - x2/6. + x4/120. - x6/5040.;
+    else if (l==1) *y = x/3. - x3/30. + x5/840. - x7/45360.;
+    else if (l==2) *y = x2/15. - x4/210. + x6/7560.;
+  }
+  else if (n==1){
+    if (l==0) *y = -x/3. + x3/30. - x5/840. + x7/45360.;
+    else if (l==1) *y = 1./3. - x2/10. + x4/168. - x6/6480.;
+    else if (l==2) *y = 2*x/15. - 2*x3/105. + x5/1260. - x7/62370.;
+  }
+  else if (n==2){
+    if (l==0) *y = -1./3. + x2/10. - x4/168. + x6/6480.;
+    else if (l==1) *y = -x/5. + x3/42. - x5/1080. + x7/55440.;
+    else if (l==2) *y = 2./15. - 2*x2/35. + x4/252. - x6/8910.;
+  }
+}
 
 /**
  * @brief calculates the n_th derivative of l_th spherical bessel function at point x. 

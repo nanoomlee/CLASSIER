@@ -58,9 +58,10 @@ struct background
    * e.g. for dark energy or decaying dark matter). */
 
   //@{
-
   double H0; /**< \f$ H_0 \f$: Hubble parameter (in fact, [\f$H_0/c\f$]) in \f$ Mpc^{-1} \f$ */
   double h;  /**< reduced Hubble parameter */
+  double H0_ddm; /**< \f$ H_0 \f$: Hubble parameter (in fact, [\f$H_0/c\f$]) in \f$ Mpc^{-1} \f$ */
+  double h_ddm;  /**< reduced Hubble parameter */
 
   double Omega0_g; /**< \f$ \Omega_{0 \gamma} \f$: photons */
   double T_cmb;    /**< \f$ T_{cmb} \f$: current CMB temperature in Kelvins */
@@ -139,6 +140,7 @@ struct background
   double K; /**< \f$ K \f$: Curvature parameter \f$ K=-\Omega0_k*a_{today}^2*H_0^2\f$; */
   int sgnK; /**< K/|K|: -1, 0 or 1 */
   double Neff; /**< so-called "effective neutrino number", computed at earliest time in interpolation table */
+  double omega0_lambda_ddm; /**<  */
   double Omega0_dcdm; /**< \f$ \Omega_{0 dcdm} \f$: decaying cold dark matter */
   double Omega0_dr; /**< \f$ \Omega_{0 dr} \f$: decay radiation */
   double Omega0_m;  /**< total non-relativistic matter today */
@@ -333,6 +335,90 @@ struct background
   ErrorMsg error_message; /**< zone for writing error messages */
 
   //@}
+
+  /* ---- Decaying CDM -> two massive daughters (background only) ---- */
+
+  /* Flags */
+  short has_ddm;              /* mother present? */
+
+  /* Mother parameters */
+  double Gamma_ddm;           /* decay rate in CLASS units [Mpc^-1] */
+  double m_ddm_eV;            /* mother mass in eV */
+
+  /* Daughters’ masses and kinematics (your epsilons) */
+  double epsilon_d1;                 /* (m1 / m_chi) in your code */
+  double epsilon_d2;                 /* (m2 / m_chi) */
+
+  /* q-grid for daughters: q = a p / T0 (dimensionless) */
+  int    N_q_ddm_bg;             /* number of q-bins */
+  int    N_q_ddm;             /* number of q-bins */
+  int    N_q_ddm_lin;             /* number of q-bins */
+  int    N_q_ddm_log;             /* number of q-bins */
+  double q_ddm_min;           /* min q (from input or computed) */
+  double q_ddm_max;           /* max q */
+  int index_q_min_ddm_bg;
+  int index_q_max_ddm_bg;
+  int index_q_min_ddm_lin;
+  int index_q_max_ddm_lin;
+  int index_q_min_ddm_log;
+  int index_q_max_ddm_log;
+
+  double *q_ddm_bg;              /* q[i], i=0..N_q-1 */
+  double *f0_ddm_bg;              /* phase-space density in your units */
+  double *df0dlnq_ddm_bg;              /* phase-space density in your units */
+
+  double *tau_ddm_q_lin; // same length
+  double *a_ddm_q_lin;   // length N_q_ddm
+  double *q_ddm_lin;              /* q[i], i=0..N_q-1 */
+  double *dq_ddm_lin;           /* log bin width */
+  double *dlnq_ddm_lin;           /* log bin width */
+  double *f0_ddm_lin;              /* phase-space density in your units */
+  double *df0dlnq_ddm_lin;              /* phase-space density in your units */
+
+  double *tau_ddm_q_log; // same length
+  double *a_ddm_q_log;   // length N_q_ddm
+  double *q_ddm_log;              /* q[i], i=0..N_q-1 */
+  double *dq_ddm_log;           /* log bin width */
+  double *dlnq_ddm_log;           /* log bin width */
+  double *f0_ddm_log;              /* phase-space density in your units */
+  double *df0dlnq_ddm_log;              /* phase-space density in your units */
+
+  int    last_qbin_ddm_bg;       /* speed up search in q */
+  int    last_qbin_ddm_lin;       /* speed up search in q */
+  int    last_qbin_ddm_log;       /* speed up search in q */
+  short  fill_f0_ddm_active;   /* TRUE only during background_solve */
+
+  /* Background indices for this sector */
+  int index_bg_rho_ddm;       /* mother rho (Mpc^-2) */
+  int index_bg_rho_d1;               /* daughter 1 rho */
+  int index_bg_rho_d2;               /* daughter 2 rho */
+  int index_bg_p_d1;                 /* daughter 1 p */
+  int index_bg_p_d2;                 /* daughter 2 p */
+
+  /* user input: fraction of CDM today that is decaying DM */
+  double f_ddm;
+
+  /* decaying DM densities: today and at a_ini */
+  double Omega_ini_ddm;    /* at a_ini: rho_dcdm_ini / H0^2 */
+  double rho_ddm_ini_comoving;
+  double a_start_ddm;
+
+  /* B variables (integration variables) */
+  int index_bi_chi_ddm_d1_lin; /* start of chi(q) array for daughter 1 */
+  int index_bi_chi_ddm_d2_lin; /* start of chi(q) array for daughter 2 */
+  int index_bi_chi_ddm_d1_log; /* start of chi(q) array for daughter 1 */
+  int index_bi_chi_ddm_d2_log; /* start of chi(q) array for daughter 2 */
+
+  /* A variables (stored in background_table) */
+  int index_bg_chi_ddm_d1_lin; /* same but in bg table */
+  int index_bg_chi_ddm_d2_lin;
+  int index_bg_chi_ddm_d1_log; /* same but in bg table */
+  int index_bg_chi_ddm_d2_log;
+
+
+
+  //@}
+
 };
 
 
@@ -587,6 +673,14 @@ extern "C" {
  */
 
 //@{
+#define _Mpc_inv_over_eV_ 1.56e29
+#define _Mpc_over_eV_inv_ 6.41025641025641e-30
+#define _eV_over_K_ 8.617e-5 
+#define _Mpc_over_m_ 3.085677581282e22  /**< conversion factor from meters to megaparsecs */
+#define _eV_inv_over_s_ 1.519e15
+#define _s_over_yr_ 31536000 
+#define _yr_over_t_ 3.26e6
+
 
 #define _Mpc_over_m_ 3.085677581282e22  /**< conversion factor from meters to megaparsecs */
 /* remark: CAMB uses 3.085678e22: good to know if you want to compare  with high accuracy */

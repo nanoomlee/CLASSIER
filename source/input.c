@@ -44,6 +44,161 @@
  * @param errmsg  Input/Output: Error message
  * @return the error status
  */
+int input_read_ddm(struct file_content *pfc,
+                          struct background *pba,
+                          ErrorMsg errmsg) {
+
+  int flag1, flag2, flag3, flag4, flag5, flag6, flag7;
+  double f_ddm = 0.0;
+  double Gamma_ddm = 0.0;
+  double epsilon_d1 = 0.0;
+  double epsilon_d2 = 0.0;
+  double omega0_lambda_ddm = 0.0;
+  int N_q_ddm_bg = 0;
+  int N_q_ddm = 0;
+
+  /* 1) Read f_ddm */
+  class_call(parser_read_double(pfc,
+                                "f_ddm",
+                                &pba->f_ddm,
+                                &flag1,
+                                errmsg),
+             errmsg,
+             errmsg);
+
+  if (flag1 == _FALSE_ || pba->f_ddm <= 0.0) {
+    /* user did not request decaying DM (or gave non-positive fraction) */
+    pba->has_ddm           = _FALSE_;
+    return _SUCCESS_;
+  }
+
+  class_test((pba->f_ddm >= 1.0),
+             errmsg,
+             "f_ddm must be in (0,1), got %e",
+             pba->f_ddm);
+
+  /* 2) Read Gamma_ddm */
+  class_call(parser_read_double(pfc,
+                                "Gamma_ddm",
+                                &Gamma_ddm,
+                                &flag2,
+                                errmsg),
+             errmsg,
+             errmsg);
+
+  class_test((flag2 == _FALSE_),
+             errmsg,
+             "Gamma_ddm must be specified when f_ddm > 0.");
+
+  class_test((Gamma_ddm <= 0.0),
+             errmsg,
+             "Gamma_ddm must be > 0, got %e",
+             Gamma_ddm);
+
+  /* 3) Read daughter mass ratios epsilon_d1, epsilon_d2 */
+  class_call(parser_read_double(pfc,
+                                "epsilon_d1",
+                                &epsilon_d1,
+                                &flag3,
+                                errmsg),
+             errmsg,
+             errmsg);
+
+  class_call(parser_read_double(pfc,
+                                "epsilon_d2",
+                                &epsilon_d2,
+                                &flag4,
+                                errmsg),
+             errmsg,
+             errmsg);
+
+  class_test((flag3 == _FALSE_ || flag4 == _FALSE_),
+             errmsg,
+             "epsilon_d1 and epsilon_d2 must be specified when using ddm.");
+
+  class_test((epsilon_d1 < 0.0 || epsilon_d2 < 0.0),
+             errmsg,
+             "epsilon_d1 and epsilon_d2 must be >= 0.");
+
+  /* 4) Read N_q_ddm (number of q-bins) */
+  class_call(parser_read_int(pfc,
+                             "N_q_ddm_bg",
+                             &N_q_ddm_bg,
+                             &flag5,
+                             errmsg),
+             errmsg,
+             errmsg);
+
+  class_test((flag5 == _FALSE_),
+             errmsg,
+             "N_q_ddm_bg must be specified when using ddm.");
+
+  class_call(parser_read_int(pfc,
+                             "N_q_ddm",
+                             &N_q_ddm,
+                             &flag7,
+                             errmsg),
+             errmsg,
+             errmsg);
+
+  class_test((flag7 == _FALSE_),
+             errmsg,
+             "N_q_ddm must be specified when using ddm.");
+
+  char string1[_ARGUMENT_LENGTH_MAX_];
+  int qbin_scheme;
+  class_call(parser_read_string(pfc,"ddm_qbin_scheme",&string1,&flag1,errmsg),
+             errmsg,
+             errmsg);
+  if (flag1 == _TRUE_) {
+    if ((strstr(string1,"linear") != NULL) || (strstr(string1,"Linear") != NULL)) {
+      qbin_scheme = 0;
+    }
+    else if ((strstr(string1,"hybrid") != NULL) || (strstr(string1,"Hybrid") != NULL)) {
+      qbin_scheme = 1;
+    }
+    else{
+      class_stop(errmsg,
+                 "You specified the ddm_qbin_scheme as '%s'. It has to be one of {'linear','hybrid'}.", string1);
+    }
+  }
+
+  class_call(parser_read_double(pfc,
+                             "omega0_lambda_ddm",
+                             &omega0_lambda_ddm,
+                             &flag6,
+                             errmsg),
+             errmsg,
+             errmsg);
+
+  class_test((flag6 == _FALSE_),
+             errmsg,
+             "omega0_lambda_ddm must be specified when using ddm.");
+  /* sanity */
+  class_test((pba->f_ddm >= 1.0),
+             errmsg,
+             "f_ddm must lie in (0,1), got %e",
+             pba->f_ddm);
+
+  pba->has_ddm           = _TRUE_;
+  pba->Gamma_ddm         = Gamma_ddm;
+  pba->epsilon_d1        = epsilon_d1;
+  pba->epsilon_d2        = epsilon_d2;
+  pba->N_q_ddm_bg        = N_q_ddm_bg;
+  pba->N_q_ddm           = N_q_ddm;
+  if (qbin_scheme==0){
+    pba->N_q_ddm_log       = -1;
+    pba->N_q_ddm_lin       = N_q_ddm;
+  }
+  else{
+    pba->N_q_ddm_log       = (int) (N_q_ddm/2);
+    pba->N_q_ddm_lin       = N_q_ddm - pba->N_q_ddm_log;
+  }
+  pba->omega0_lambda_ddm = omega0_lambda_ddm;
+
+  return _SUCCESS_;
+}
+
 
 int input_init(int argc,
                char **argv,
@@ -428,6 +583,11 @@ int input_read_from_file(struct file_content * pfc,
                errmsg,
                errmsg);
   }
+
+  class_call(input_read_ddm(pfc, pba, errmsg),
+           errmsg,
+           errmsg);
+
 
   /** Write info on the read/unread parameters. This is the correct place to do it,
       since we want it to happen after all the shooting business,

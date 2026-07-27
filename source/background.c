@@ -355,6 +355,387 @@ int background_z_of_tau(
   return _SUCCESS_;
 }
 
+/* DDM -> two decay products, masses encoded via epsilon_d1, epsilon_d2
+ * All masses in eV, but we use the same dimensionless combination
+ * as in your standalone code (m_chi normalised to 1).
+ */
+static double background_ddm_p_prod_eV(struct background *pba) {
+
+  double m2_2 = pba->epsilon_d1 * pba->epsilon_d1;
+  double m3_2 = pba->epsilon_d2 * pba->epsilon_d2;
+
+  /* p in “DDM mass = 1 eV” units; overall scale is absorbed */
+  double inside = 1.0 - 2.0 * (m2_2 + m3_2) + (m2_2 - m3_2) * (m2_2 - m3_2);
+
+  if (inside <= 0.0) return 0.0;
+
+  return 0.5 * sqrt(inside); /* eV */
+}
+
+/* Rough scale factor at decay, a_decay, using same logic as your get_a_decay().
+ *
+ * Units:
+ *  - Gamma_ddm is in Mpc^-1  -> t_decay is in Mpc (natural units, c=1)
+ *  - H0 is in Mpc^-1
+ *  - We convert "5e5 years" and "1e10 years" into Mpc using the same
+ *    factors as your standalone code:
+ *       t [yr] * _s_over_yr_ [s/yr] * _eV_inv_over_s_ [eV^-1/s]
+ *     * _Mpc_over_eV_inv_ [Mpc/eV^-1] = t [Mpc].
+ *
+ * Cosmology:
+ *  - Omega_r ≈ Omega0_g + Omega0_ur (+ idr if you want)
+ *  - Omega_m ≈ Omega0_b + Omega0_cdm + Omega_ini_ddm + Omega0_ncdm_tot (+ others if needed)
+ */
+static double background_ddm_get_a_decay(struct background *pba)
+{
+  /* --- constants copied from your standalone code --- */
+  /* If they are not already defined in common.h, you can put these in background.c or common.h */
+
+  /* decay time in "Mpc units" (since Gamma is in Mpc^-1) */
+  double t_decay = 1.0 / pba->Gamma_ddm;
+
+  /* thresholds ~ 5e5 yr and 1e10 yr, converted to Mpc */
+  double t_rad_matter  = 5e5  * _s_over_yr_ * _eV_inv_over_s_ * _Mpc_over_eV_inv_;
+  double t_matter_DE   = 1e10 * _s_over_yr_ * _eV_inv_over_s_ * _Mpc_over_eV_inv_;
+
+  double a_decay;
+  double Omega_r, Omega_m;
+
+  /* approximate present-day Omegas as in your params->Omega_r, Omega_m */
+  Omega_r = 0.0;
+  if (pba->Omega0_g   > 0.) Omega_r += pba->Omega0_g;
+  if (pba->Omega0_ur  > 0.) Omega_r += pba->Omega0_ur;
+  if (pba->Omega0_idr > 0.) Omega_r += pba->Omega0_idr; /* if you use idr */
+
+  Omega_m = 0.0;
+  if (pba->Omega0_b           > 0.) Omega_m += pba->Omega0_b;
+  if (pba->Omega0_cdm         > 0.) Omega_m += pba->Omega0_cdm;
+  if (pba->Omega0_dcdm        > 0.) Omega_m += pba->Omega0_dcdm;
+  if (pba->Omega_ini_ddm      > 0.) Omega_m += pba->Omega_ini_ddm;
+  if (pba->Omega0_ncdm_tot    > 0.) Omega_m += pba->Omega0_ncdm_tot;
+  if (pba->Omega0_idm         > 0.) Omega_m += pba->Omega0_idm; /* if present */
+
+  if (t_decay < t_rad_matter) {
+    /* radiation domination: a(t) ≈ (2 sqrt(Ω_r) H0 t)^{1/2} */
+    a_decay = pow(2.0 * sqrt(Omega_r) * pba->H0 * t_decay, 0.5);
+  }
+  else if (t_decay < t_matter_DE) {
+    /* matter domination: a(t) ≈ [ (3/2) sqrt(Ω_m) H0 t ]^{2/3} */
+    a_decay = pow(1.5 * sqrt(Omega_m) * pba->H0 * t_decay, 2.0/3.0);
+  }
+  else {
+    /* dark energy domination / very late → just take a ≈ 1 */
+    a_decay = 1.0;
+  }
+  return a_decay;
+}
+
+static int background_ddm_init_q_grid(struct background *pba, struct precision *ppr) {
+
+  int i;
+  double log_min, log_max, dlogq, dq;
+
+  if (pba->has_ddm == _FALSE_)
+    return _SUCCESS_;
+
+  /* --- 1. Compute q_min / q_max from your decay kinematics --- */
+
+  /* momentum at decay in eV (your calculate_p_m) */
+  double p_prod_eV = background_ddm_p_prod_eV(pba);
+
+  /* T0 in eV (same conversion you use in your standalone code) */
+  double T0_eV = pba->T_cmb * _eV_over_K_;
+
+  /* scale factor at initial time and at typical decay time */
+  double a_ini   = pba->a_start_ddm;                      /* whatever CLASS uses as background start */
+  double a_decay = background_ddm_get_a_decay(pba); /* just defined above */
+
+  double q_min_phys = p_prod_eV * a_ini   / T0_eV ;
+  double q_max_phys = p_prod_eV * fmin(a_decay*10, 1) / T0_eV;
+  pba->q_ddm_min = q_min_phys;
+  pba->q_ddm_max = q_max_phys;
+
+  /* --- 2. Sanity checks and allocation --- */
+
+  class_test(pba->N_q_ddm < 2,
+             pba->error_message,
+             "N_q_ddm must be >= 2");
+
+  class_test(pba->q_ddm_min <= 0.0,
+             pba->error_message,
+             "q_ddm_min must be > 0 (got %g).", pba->q_ddm_min);
+
+  class_test(pba->q_ddm_max <= pba->q_ddm_min,
+             pba->error_message,
+             "q_ddm_max (%g) must be > q_ddm_min (%g).",
+             pba->q_ddm_max, pba->q_ddm_min);
+
+  class_alloc(pba->q_ddm_bg,       pba->N_q_ddm_bg * sizeof(double), pba->error_message);
+  class_alloc(pba->f0_ddm_bg,      pba->N_q_ddm_bg * sizeof(double), pba->error_message);
+  class_alloc(pba->df0dlnq_ddm_bg, pba->N_q_ddm_bg * sizeof(double),pba->error_message);
+
+  class_alloc(pba->q_ddm_lin,       pba->N_q_ddm_lin * sizeof(double), pba->error_message);
+  class_alloc(pba->dq_ddm_lin,      pba->N_q_ddm_lin * sizeof(double), pba->error_message);
+  class_alloc(pba->f0_ddm_lin,      pba->N_q_ddm_lin * sizeof(double), pba->error_message);
+  class_alloc(pba->df0dlnq_ddm_lin, pba->N_q_ddm_lin * sizeof(double), pba->error_message);
+  class_alloc(pba->a_ddm_q_lin,     pba->N_q_ddm_lin * sizeof(double), pba->error_message);
+  class_alloc(pba->tau_ddm_q_lin,   pba->N_q_ddm_lin * sizeof(double), pba->error_message);
+
+  if (pba->N_q_ddm_log>0){
+    class_alloc(pba->q_ddm_log,       pba->N_q_ddm_log * sizeof(double), pba->error_message);
+    class_alloc(pba->dq_ddm_log,      pba->N_q_ddm_log * sizeof(double), pba->error_message);
+    class_alloc(pba->f0_ddm_log,      pba->N_q_ddm_log * sizeof(double), pba->error_message);
+    class_alloc(pba->df0dlnq_ddm_log, pba->N_q_ddm_log * sizeof(double), pba->error_message);
+    class_alloc(pba->a_ddm_q_log,     pba->N_q_ddm_log * sizeof(double), pba->error_message);
+    class_alloc(pba->tau_ddm_q_log,   pba->N_q_ddm_log * sizeof(double), pba->error_message);
+  }
+
+  /* log-spaced q-grid (same pattern as your phase_space_grid) */
+  log_min = log(pba->q_ddm_min);
+  log_max = log(pba->q_ddm_max);
+  dlogq   = (log_max - log_min) / (pba->N_q_ddm_bg - 1);
+
+  for (i = 0; i < pba->N_q_ddm_bg; i++) {
+    pba->q_ddm_bg[i]     = exp(log_min + i * dlogq);
+    pba->f0_ddm_bg[i]    = 0.0;
+    pba->df0dlnq_ddm_bg[i]    = 0.0;
+  }
+
+  if (pba->N_q_ddm_log>0){
+    dlogq   = (log_max - log_min) / (pba->N_q_ddm_log - 1);
+    for (i = 0; i < pba->N_q_ddm_log; i++) {
+      pba->q_ddm_log[i]          = exp(log_min + i * dlogq);
+      pba->dq_ddm_log[i]         = dlogq;
+      pba->f0_ddm_log[i]         = 0.0;
+      pba->df0dlnq_ddm_log[i]    = 0.0;
+      pba->a_ddm_q_log[i]        = 0.0;
+      pba->tau_ddm_q_log[i]      = 0.0;
+    }
+  }
+
+  dq   = (pba->q_ddm_max-pba->q_ddm_min) / (pba->N_q_ddm_lin - 1);
+  for (i = 0; i < pba->N_q_ddm_lin; i++) {
+    pba->q_ddm_lin[i]          = pba->q_ddm_min + i * dq;
+    pba->dq_ddm_lin[i]         = dq;
+    pba->f0_ddm_lin[i]         = 0.0;
+    pba->df0dlnq_ddm_lin[i]    = 0.0;
+    pba->a_ddm_q_lin[i]        = 0.0;
+    pba->tau_ddm_q_lin[i]      = 0.0;
+  }
+
+  pba->last_qbin_ddm_bg      = 0;
+  pba->last_qbin_ddm_lin     = 0;
+  pba->last_qbin_ddm_log     = 0;
+  pba->fill_f0_ddm_active    = _FALSE_;
+
+  return _SUCCESS_;
+}
+
+static int background_fill_f0_ddm_bg(struct background *pba,
+                                        double a,
+                                        double tau,
+                                        double H,
+                                        double rho_chi) {
+  /* T0 in eV */
+  double T0_eV = pba->T_cmb * _eV_over_K_; /* use CLASS’ k_B/eV macro */
+
+  /* Your comoving q = a p / T0 */
+  double p_prod_eV = background_ddm_p_prod_eV(pba);
+  double q_dec = a * p_prod_eV / T0_eV;
+
+  /* Find nearest q-bin, starting from last_qbin_ddm */
+  int i, idx = pba->last_qbin_ddm_bg;
+  double best, d;
+
+  if (idx < 0 || idx >= pba->N_q_ddm_bg) idx = 0;
+
+  best = fabs(log(pba->q_ddm_bg[idx]) - log(q_dec));
+
+  for (i = MAX(1, idx); i < pba->N_q_ddm_bg; i++) {
+    d = fabs(log(pba->q_ddm_bg[i]) - log(q_dec));
+    if (d < best) {
+      best = d;
+      idx  = i;
+    }
+  }
+  pba->last_qbin_ddm_bg = idx;
+
+  /* If this bin already has a value, don’t touch it (filled once only). */
+  if (pba->f0_ddm_bg[idx] != 0.0)
+    return _SUCCESS_;
+
+  double m_chi_Mpc_inv = _Mpc_inv_over_eV_;
+  double N_chi = rho_chi * pow(a,3.) / m_chi_Mpc_inv; /* comoving # density */
+
+  double q = pba->q_ddm_bg[idx];
+  double a_q = q * (pba->T_cmb * _eV_over_K_) / p_prod_eV;
+
+  if (a>=a_q){
+    double f0 = (pba->Gamma_ddm * N_chi) / (4.0 * _PI_ * q*q*q * H);
+    pba->f0_ddm_bg[idx] = f0;
+    if (idx>=2){
+       if (pba->f0_ddm_bg[idx-2]>0){
+         pba->df0dlnq_ddm_bg[idx-1] = (pba->f0_ddm_bg[idx] - pba->f0_ddm_bg[idx-2])/(2*(log(pba->q_ddm_bg[idx])-log(pba->q_ddm_bg[idx-1]))); 
+         if (pba->index_q_min_ddm_bg==0) pba->index_q_min_ddm_bg = idx-1;
+         pba->index_q_max_ddm_bg = fmax(pba->index_q_max_ddm_bg, idx-1);
+	     if (f0==0) pba->df0dlnq_ddm_bg[idx-1] = 0;
+       }
+    }
+  }
+
+  return _SUCCESS_;
+}
+static int background_fill_f0_ddm(struct background *pba,
+                                          double a,
+                                          double tau,
+                                          double H,
+                                          double rho_chi,
+                                          int set_index) {
+  /* T0 in eV */
+  double T0_eV = pba->T_cmb * _eV_over_K_;
+
+  /* Select which set of arrays to use based on set_index */
+  double *q_arr, *f0_arr, *a_arr, *tau_arr;
+  int    *last_qbin, *index_q_min, *index_q_max;
+  int     N_q;
+
+  if (set_index == 0) {
+    q_arr       = pba->q_ddm_lin;
+    f0_arr      = pba->f0_ddm_lin;
+    a_arr       = pba->a_ddm_q_lin;
+    tau_arr     = pba->tau_ddm_q_lin;
+    last_qbin   = &pba->last_qbin_ddm_lin;
+    index_q_min = &pba->index_q_min_ddm_lin;
+    index_q_max = &pba->index_q_max_ddm_lin;
+    N_q         = pba->N_q_ddm_lin;
+  } else {
+    q_arr       = pba->q_ddm_log;
+    f0_arr      = pba->f0_ddm_log;
+    a_arr       = pba->a_ddm_q_log;
+    tau_arr     = pba->tau_ddm_q_log;
+    last_qbin   = &pba->last_qbin_ddm_log;
+    index_q_min = &pba->index_q_min_ddm_log;
+    index_q_max = &pba->index_q_max_ddm_log;
+    N_q         = pba->N_q_ddm_log;
+  }
+
+  /* Comoving q = a p / T0 */
+  double p_prod_eV = background_ddm_p_prod_eV(pba);
+  double q_dec = a * p_prod_eV / T0_eV;
+
+  /* Find nearest q-bin, starting from last_qbin.
+     Use linear distance for the lin grid, log distance for the log grid. */
+  int i, idx = *last_qbin;
+  double best, d;
+
+  if (set_index == 0) {
+    best = fabs(q_arr[idx] - q_dec);
+    for (i = MAX(1, idx); i < N_q; i++) {
+      d = fabs(q_arr[i] - q_dec);
+      if (d < best) { best = d; idx = i; }
+    }
+  } else {
+    best = fabs(log(q_arr[idx]) - log(q_dec));
+    for (i = MAX(1, idx); i < N_q; i++) {
+      d = fabs(log(q_arr[i]) - log(q_dec));
+      if (d < best) { best = d; idx = i; }
+    }
+  }
+  *last_qbin = idx;
+
+  /* If this bin already has a value, don't touch it (filled once only). */
+  if (f0_arr[idx] != 0.0)
+    return _SUCCESS_;
+
+  double m_chi_Mpc_inv = _Mpc_inv_over_eV_;
+  double N_chi = rho_chi * pow(a, 3.) / m_chi_Mpc_inv;
+
+  double q    = q_arr[idx];
+  double a_q  = q * (pba->T_cmb * _eV_over_K_) / p_prod_eV;
+
+  if (a >= a_q) {
+    double f0       = (pba->Gamma_ddm * N_chi) / (4.0 * _PI_ * q*q*q * H);
+    f0_arr[idx]     = f0;
+    a_arr[idx]      = a;
+    tau_arr[idx]    = tau;
+    if (idx >= 1) {
+      if (*index_q_min == -1) *index_q_min = idx;
+      *index_q_max = fmax(*index_q_max, idx);
+    }
+  }
+
+  return _SUCCESS_;
+}
+
+static int background_compute_rho_p_ddm(struct background *pba,
+                                               double a,
+                                               double H,
+                                               double rho_chi,
+                                               double *rho_d1,
+                                               double *rho_d2,
+                                               double *p_d1,
+                                               double *p_d2) {
+
+  int i;
+  double integral1 = 0.0;
+  double integral2 = 0.0;
+  double integral1_p = 0.0;
+  double integral2_p = 0.0;
+
+  double T0_eV = pba->T_cmb * _eV_over_K_;
+  double prefactor = 4.0 * _PI_
+                   * T0_eV * _Mpc_inv_over_eV_   /* your unit combo */
+                   / (a*a*a*a);
+
+  /* masses in units of T0, as in your code */
+  double m1_over_T0 = pba->epsilon_d1 / T0_eV;
+  double m2_over_T0 = pba->epsilon_d2 / T0_eV;
+
+  for (i = pba->index_q_min_ddm_bg; i < pba->index_q_max_ddm_bg+2; i++) {
+
+    double q    = pba->q_ddm_bg[i];
+    double dlnq = log(pba->q_ddm_bg[1]) - log(pba->q_ddm_bg[0]);
+    double f0   = pba->f0_ddm_bg[i];
+
+    double eps1 = sqrt(q*q + a*a*m1_over_T0*m1_over_T0);
+    double eps2 = sqrt(q*q + a*a*m2_over_T0*m2_over_T0);
+
+    integral1 += q*q*q * f0 * eps1 * dlnq;
+    integral2 += q*q*q * f0 * eps2 * dlnq;
+    integral1_p += q*q*q*q*q * f0 / eps1 * dlnq;
+    integral2_p += q*q*q*q*q * f0 / eps2 * dlnq;
+  }
+  if ((integral1>0.) && (a<=1.) && (H>0.)){
+	    double p_prod_eV = background_ddm_p_prod_eV(pba);
+        double q_current = a / ((pba->T_cmb * _eV_over_K_) / p_prod_eV);
+        double dlnq_current = log(q_current/pba->q_ddm_bg[pba->index_q_max_ddm_bg+1]);
+        double eps1_current = sqrt(q_current*q_current + a*a*m1_over_T0*m1_over_T0);
+        double eps2_current = sqrt(q_current*q_current + a*a*m2_over_T0*m2_over_T0);
+        double m_chi_Mpc_inv = _Mpc_inv_over_eV_;
+        double N_chi = rho_chi * pow(a,3.) / m_chi_Mpc_inv; 
+        double f0_current = (pba->Gamma_ddm * N_chi) / (4.0 * _PI_ * pow(q_current,3.) * H);
+        integral1 += pow(q_current,3.) * f0_current * eps1_current * dlnq_current;
+        integral2 += pow(q_current,3.) * f0_current * eps2_current * dlnq_current;
+        integral1_p += pow(q_current,5.) * f0_current / eps1_current * dlnq_current;
+        integral2_p += pow(q_current,5.) * f0_current / eps2_current * dlnq_current;
+  }
+  *rho_d1 = prefactor * integral1; /* Mpc^-2 */
+  *rho_d2 = prefactor * integral2;
+  *p_d1 = prefactor * integral1_p/3.; /* Mpc^-2 */
+  *p_d2 = prefactor * integral2_p/3.;
+
+  return _SUCCESS_;
+}
+
+static int background_ddm_initial(struct background *pba) {
+
+  pba->Omega_ini_ddm = pba->f_ddm * pba->Omega0_cdm;
+  pba->Omega0_cdm = pba->Omega0_cdm * (1.0 - pba->f_ddm);
+
+  return _SUCCESS_;
+}
+
+
 /**
  * Function evaluating all background quantities which can be computed
  * analytically as a function of a and of {B} quantities (see
@@ -404,7 +785,6 @@ int background_functions(
      p_prime = a_prime_over_a * dp_dloga = a_prime_over_a * Sum [ (w_prime/a_prime_over_a -3(1+w)w)rho].
      Note: The scalar field contribution must be added in the end, as an exception!*/
   double dp_dloga;
-
   /** - initialize local variables */
   rho_tot = 0.;
   p_tot = 0.;
@@ -430,6 +810,7 @@ int background_functions(
 
   /* baryons */
   pvecback[pba->index_bg_rho_b] = pba->Omega0_b * pow(pba->H0,2) / pow(a,3);
+  //printf("%e\n",pvecback[pba->index_bg_rho_b]);exit(1);
   rho_tot += pvecback[pba->index_bg_rho_b];
   p_tot += 0;
   rho_m += pvecback[pba->index_bg_rho_b];
@@ -454,6 +835,10 @@ int background_functions(
   if (pba->has_dcdm == _TRUE_) {
     /* Pass value of rho_dcdm to output */
     pvecback[pba->index_bg_rho_dcdm] = pvecback_B[pba->index_bi_rho_dcdm];
+	//!!!!!!
+
+  double time = pvecback_B[pba->index_bi_time];
+  pvecback[pba->index_bg_rho_dcdm] = pba->Omega_ini_dcdm*pba->H0*pba->H0/pow(a,3.)*exp(-pba->Gamma_dcdm*time);
     rho_tot += pvecback[pba->index_bg_rho_dcdm];
     p_tot += 0.;
     rho_m += pvecback[pba->index_bg_rho_dcdm];
@@ -586,6 +971,98 @@ int background_functions(
     rho_r += pvecback[pba->index_bg_rho_idr];
   }
 
+  /* --- Decaying CDM + massive decay products --- */
+  double rho_d1=0., rho_d2=0., p_d1=0., p_d2=0.;
+  if (pba->has_ddm == _TRUE_) {
+    double p_prod_eV = background_ddm_p_prod_eV(pba);
+    for (int index_q = 0; index_q < pba->N_q_ddm_lin; index_q++) {
+      double q = pba->q_ddm_lin[index_q];
+      double a_q = q * (pba->T_cmb * _eV_over_K_) / p_prod_eV;
+      if (a>=a_q){
+        pvecback[pba->index_bg_chi_ddm_d1_lin + index_q] = pvecback_B[pba->index_bi_chi_ddm_d1_lin + index_q];
+        pvecback[pba->index_bg_chi_ddm_d2_lin + index_q] = pvecback_B[pba->index_bi_chi_ddm_d2_lin + index_q];
+	  }
+      else{
+        pvecback[pba->index_bg_chi_ddm_d1_lin + index_q] = 0;
+        pvecback[pba->index_bg_chi_ddm_d2_lin + index_q] = 0;
+	  }
+    }
+
+    for (int index_q = 0; index_q < pba->N_q_ddm_log; index_q++) {
+      double q = pba->q_ddm_log[index_q];
+      double a_q = q * (pba->T_cmb * _eV_over_K_) / p_prod_eV;
+      if (a>=a_q){
+        pvecback[pba->index_bg_chi_ddm_d1_log + index_q] = pvecback_B[pba->index_bi_chi_ddm_d1_log + index_q];
+        pvecback[pba->index_bg_chi_ddm_d2_log + index_q] = pvecback_B[pba->index_bi_chi_ddm_d2_log + index_q];
+	  }
+      else{
+        pvecback[pba->index_bg_chi_ddm_d1_log + index_q] = 0;
+        pvecback[pba->index_bg_chi_ddm_d2_log + index_q] = 0;
+      }
+    }
+
+    /* DDM energy density */
+    double time = pvecback_B[pba->index_bi_time];
+    pvecback[pba->index_bg_rho_ddm] = pba->rho_ddm_ini_comoving/pow(a,3.)*exp(-pba->Gamma_ddm*time);
+
+    rho_tot += pvecback[pba->index_bg_rho_ddm];
+    rho_m   += pvecback[pba->index_bg_rho_ddm];
+
+    /* Fill f(q) only while solving the background */
+    if (pba->fill_f0_ddm_active == _TRUE_) {
+      if (a >= pba->a_start_ddm) {
+        class_call(background_fill_f0_ddm_bg(pba,
+                                             a,
+                                             pvecback_B[pba->index_bi_tau],
+                                             pvecback[pba->index_bg_H],
+                                             pvecback[pba->index_bg_rho_ddm]),
+                   pba->error_message,
+                   pba->error_message);
+      
+        class_call(background_fill_f0_ddm(pba,
+                                          a,
+                                          pvecback_B[pba->index_bi_tau],
+                                          pvecback[pba->index_bg_H],
+                                          pvecback[pba->index_bg_rho_ddm],
+                                          0),
+                   pba->error_message,
+                   pba->error_message);
+ 
+      
+        if (pba->N_q_ddm_log>0){
+          class_call(background_fill_f0_ddm(pba,
+                                            a,
+                                            pvecback_B[pba->index_bi_tau],
+                                            pvecback[pba->index_bg_H],
+                                            pvecback[pba->index_bg_rho_ddm],
+                                            1),
+                     pba->error_message,
+                     pba->error_message);
+        }
+      }
+    }
+
+    class_call(background_compute_rho_p_ddm(pba,
+                                            a,
+                                            pvecback[pba->index_bg_H],
+                                            pvecback[pba->index_bg_rho_ddm],
+                                            &rho_d1,
+                                            &rho_d2,
+                                            &p_d1,
+                                            &p_d2),
+               pba->error_message,
+               pba->error_message);
+
+    pvecback[pba->index_bg_rho_d1] = rho_d1;
+    pvecback[pba->index_bg_rho_d2] = rho_d2;
+    pvecback[pba->index_bg_p_d1] = p_d1;
+    pvecback[pba->index_bg_p_d2] = p_d2;
+
+    rho_tot += rho_d1 + rho_d2;
+    p_tot += p_d1 + p_d2;
+    rho_m   += rho_d1 + rho_d2 - 3.*p_d1 - 3.*p_d2; 
+  }
+
   /** - compute expansion rate H from Friedmann equation: this is the
       only place where the Friedmann equation is assumed. Remember
       that densities are all expressed in units of \f$ [3c^2/8\pi G] \f$, ie
@@ -618,7 +1095,6 @@ int background_functions(
 
   /** - compute relativistic density to total density ratio */
   pvecback[pba->index_bg_Omega_r] = rho_r / rho_crit;
-
   /** - compute other quantities in the exhaustive, redundant format */
   if (return_format == long_info) {
 
@@ -656,9 +1132,7 @@ int background_functions(
     /*  */
 
   }
-
   return _SUCCESS_;
-
 }
 
 /**
@@ -822,7 +1296,6 @@ int background_init(
                     ) {
 
   /** Summary: */
-
   /** - write class version */
   if (pba->background_verbose > 0) {
     printf("Running CLASSIER (CLASS version %s modified with Integral-Equation approach for non-cold relics)\n",_VERSION_);
@@ -835,6 +1308,29 @@ int background_init(
              "Shooting failed, try optimising input_get_guess(). Error message:\n\n%s",
              pba->shooting_error);
 
+  if (pba->has_ddm == _TRUE_) {
+    pba->Omega0_lambda = pba->omega0_lambda_ddm/pba->h/pba->h;
+    pba->index_q_min_ddm_bg = 0;
+    pba->index_q_max_ddm_bg = 0;
+    pba->index_q_min_ddm_lin = -1;
+    pba->index_q_max_ddm_lin = -1;
+    pba->index_q_min_ddm_log = -1;
+    pba->index_q_max_ddm_log = -1;
+    double a_decay = background_ddm_get_a_decay(pba);
+    pba->a_start_ddm = fmax(ppr->a_ini_over_a_today_default, a_decay * 1e-4);
+
+    class_call(background_ddm_initial(pba),
+               pba->error_message,
+               pba->error_message);
+  
+    class_call(background_ddm_init_q_grid(pba,ppr),
+               pba->error_message,
+               pba->error_message);
+
+    /* Before solving background ODEs */
+    pba->fill_f0_ddm_active = _TRUE_;
+  }
+
   /** - assign values to all indices in vectors of background quantities */
   class_call(background_indices(pba),
              pba->error_message,
@@ -845,10 +1341,14 @@ int background_init(
              pba->error_message,
              pba->error_message);
 
+
   /** - integrate the background over log(a), allocate and fill the background table */
   class_call(background_solve(ppr,pba),
              pba->error_message,
              pba->error_message);
+
+  /* After background table constructed: freeze f(q) */
+  if (pba->has_ddm == _TRUE_) pba->fill_f0_ddm_active = _FALSE_;
 
   /** - find and store a few derived parameters at radiation-matter equality */
   class_call(background_find_equality(ppr,pba),
@@ -859,6 +1359,32 @@ int background_init(
   class_call(background_output_budget(pba),
              pba->error_message,
              pba->error_message);
+
+/*if (pba->has_ddm == _TRUE_) {
+FILE *fout;
+char file[200];
+sprintf(file, "output/f0_dcdm_bg.dat",pba->Gamma_ddm,pba->Gamma_ddm,pba->epsilon_d1,pba->epsilon_d2);
+fout = fopen(file, "a");
+for (int index_q = 0; index_q < pba->N_q_ddm_bg ; index_q++) {
+double f0 = pba->f0_ddm_bg[index_q];
+double q = pba->q_ddm_bg[index_q];
+double df0dlnq = pba->df0dlnq_ddm_bg[index_q];
+fprintf(fout,"%e %e %e\n",q,f0, df0dlnq);
+}
+fclose(fout);
+
+FILE *fout2;
+char file2[200];
+sprintf(file2, "output/f0_dcdm_pt.dat",pba->Gamma_ddm,pba->Gamma_ddm,pba->epsilon_d1,pba->epsilon_d2);
+fout2 = fopen(file2, "a");
+for (int index_q = 0; index_q < pba->N_q_ddm ; index_q++) {
+double f0 = pba->f0_ddm[index_q];
+double df0dlnq = pba->df0dlnq_ddm[index_q];
+double q = pba->q_ddm[index_q];
+fprintf(fout2,"%e %e %e %e\n",q,f0, df0dlnq, pba->a_ddm_q[index_q]);
+}
+fclose(fout2);
+}*/
 
   return _SUCCESS_;
 
@@ -960,6 +1486,25 @@ int background_free_input(
     if (pba->scf_parameters != NULL)
       free(pba->scf_parameters);
   }
+
+  if (pba->Omega_ini_ddm != 0.) {
+    free(pba->q_ddm_bg);
+    free(pba->f0_ddm_bg);
+    free(pba->df0dlnq_ddm_bg);
+    free(pba->q_ddm_lin);
+    free(pba->dq_ddm_lin);
+    free(pba->f0_ddm_lin);
+    free(pba->df0dlnq_ddm_lin);
+    free(pba->a_ddm_q_lin);
+    free(pba->tau_ddm_q_lin);
+    free(pba->q_ddm_log);
+    free(pba->dq_ddm_log);
+    free(pba->f0_ddm_log);
+    free(pba->df0dlnq_ddm_log);
+    free(pba->a_ddm_q_log);
+    free(pba->tau_ddm_q_log);
+  
+  }
   return _SUCCESS_;
 }
 
@@ -997,6 +1542,7 @@ int background_indices(
   pba->has_idr = _FALSE_;
   pba->has_curvature = _FALSE_;
   pba->has_varconst  = _FALSE_;
+  pba->has_ddm = _FALSE_;
 
   if (pba->Omega0_cdm != 0.)
     pba->has_cdm = _TRUE_;
@@ -1036,6 +1582,10 @@ int background_indices(
   if (pba->varconst_dep != varconst_none)
     pba->has_varconst = _TRUE_;
 
+  if (pba->Omega_ini_ddm != 0.) {
+    pba->has_ddm = _TRUE_;
+  }
+    
   /** - initialize all indices */
 
   index_bg=0;
@@ -1076,8 +1626,25 @@ int background_indices(
   }
   class_define_index(pba->index_bg_chi_ncdmfft,pba->has_ncdmfft,index_bg,ncdm_counter);
 
+  class_define_index(pba->index_bg_chi_ddm_d1_lin,pba->has_ddm,index_bg,pba->N_q_ddm_lin);
+  class_define_index(pba->index_bg_chi_ddm_d2_lin,pba->has_ddm,index_bg,pba->N_q_ddm_lin);
+
+  if (pba->N_q_ddm_log>0){
+    class_define_index(pba->index_bg_chi_ddm_d1_log,pba->has_ddm,index_bg,pba->N_q_ddm_log);
+    class_define_index(pba->index_bg_chi_ddm_d2_log,pba->has_ddm,index_bg,pba->N_q_ddm_log);
+  }
+
   /* - index for dcdm */
   class_define_index(pba->index_bg_rho_dcdm,pba->has_dcdm,index_bg,1);
+
+  /* - index for ddm */
+  if (pba->has_ddm == _TRUE_) {
+    class_define_index(pba->index_bg_rho_ddm,pba->has_ddm,index_bg,1);
+    class_define_index(pba->index_bg_rho_d1,pba->has_ddm,index_bg,1);
+    class_define_index(pba->index_bg_rho_d2,pba->has_ddm,index_bg,1);
+    class_define_index(pba->index_bg_p_d1,pba->has_ddm,index_bg,1);
+    class_define_index(pba->index_bg_p_d2,pba->has_ddm,index_bg,1);
+  }
 
   /* - index for dr */
   class_define_index(pba->index_bg_rho_dr,pba->has_dr,index_bg,1);
@@ -1210,6 +1777,14 @@ int background_indices(
       ncdm_counter += pba->q_size_ncdm[i];
     }
     class_define_index(pba->index_bi_chi_ncdmfft,_TRUE_,index_bi,ncdm_counter);
+  }
+  if (pba->has_ddm == _TRUE_) {
+    class_define_index(pba->index_bi_chi_ddm_d1_lin,_TRUE_,index_bi,pba->N_q_ddm_lin);
+    class_define_index(pba->index_bi_chi_ddm_d2_lin,_TRUE_,index_bi,pba->N_q_ddm_lin);
+    if (pba->N_q_ddm_log>0){
+      class_define_index(pba->index_bi_chi_ddm_d1_log,_TRUE_,index_bi,pba->N_q_ddm_log);
+      class_define_index(pba->index_bi_chi_ddm_d2_log,_TRUE_,index_bi,pba->N_q_ddm_log);
+    }
   }
 
   /* -> end of indices in the vector of variables to integrate */
@@ -1919,6 +2494,7 @@ int background_solve(
   /* evolvers */
   extern int evolver_rk();
   extern int evolver_ndf15();
+  extern int evolver_fss();
   int (*generic_evolver)() = evolver_ndf15;
 
   /* initial and final loga values */
@@ -1940,7 +2516,7 @@ int background_solve(
 
   /** - allocate vector of quantities to be integrated */
   class_alloc(pvecback_integration,pba->bi_size*sizeof(double),pba->error_message);
-
+  for (int i=0;i<pba->bi_size;i++) pvecback_integration[i]=0;
   /** - impose initial conditions with background_initial_conditions() */
   class_call(background_initial_conditions(ppr,pba,pvecback,pvecback_integration,&(loga_ini)),
              pba->error_message,
@@ -1985,6 +2561,13 @@ int background_solve(
       printf("%s\n", "Chose ndf15 as generic_evolver");
     }
     break;
+
+  case fss:
+    generic_evolver = evolver_fss;
+    if (pba->background_verbose > 1) {
+      printf("%s\n", "Chose forward-single-step (fss) as generic_evolver");
+    }
+    break;
   }
 
   /** - perform the integration */
@@ -2006,6 +2589,14 @@ int background_solve(
                              pba->error_message),
              pba->error_message,
              pba->error_message);
+  pba->h_ddm = pvecback[pba->index_bg_H]*_c_/1e5;
+  pba->H0_ddm = pvecback[pba->index_bg_H];
+
+  pba->Omega0_b = pba->Omega0_b * pba->h*pba->h / (pba->h_ddm*pba->h_ddm);
+  pba->Omega0_cdm = pba->Omega0_cdm * pba->h*pba->h / (pba->h_ddm*pba->h_ddm);
+  pba->Omega0_ncdm_tot = pba->Omega0_ncdm_tot * pba->h*pba->h / (pba->h_ddm*pba->h_ddm);
+  pba->h = pba->h_ddm;
+  pba->H0 = pba->H0_ddm;
 
   /** - recover some quantities today */
   /* -> age in Gyears */
@@ -2089,6 +2680,7 @@ int background_solve(
     printf(" -> age = %f Gyr\n",pba->age);
     printf(" -> conformal age = %f Mpc\n",pba->conformal_age);
     printf(" -> N_eff = %g (summed over all species that are non-relativistic at early times) \n",pba->Neff);
+    printf(" -> H_0 = %g km/s/Mpc (w/ decaying DM) \n",pba->H0*_c_/1e3);
   }
 
   if (pba->background_verbose > 2) {
@@ -2240,6 +2832,7 @@ int background_initial_conditions(
   }
   if (pba->has_dcdm == _TRUE_) {
     /* Remember that the critical density today in CLASS conventions is H0^2 */
+	//printf("%e %e %e\n",pba->Omega_ini_dcdm*pba->H0*pba->H0,pba->Omega_ini_dcdm,pba->H0);exit(1);
     pvecback_integration[pba->index_bi_rho_dcdm] =
       pba->Omega_ini_dcdm*pba->H0*pba->H0*pow(a,-3);
     if (pba->background_verbose > 3)
@@ -2284,6 +2877,19 @@ int background_initial_conditions(
 
   }
 
+
+  if (pba->has_ddm == _TRUE_) {
+	pba->rho_ddm_ini_comoving = pba->Omega_ini_ddm * pba->H0 * pba->H0 ;
+    for (int index_q = 0; index_q < pba->N_q_ddm_lin; index_q++) {
+      pvecback_integration[pba->index_bi_chi_ddm_d1_lin + index_q] = 0.0;
+      pvecback_integration[pba->index_bi_chi_ddm_d2_lin + index_q] = 0.0;
+    }
+    for (int index_q = 0; index_q < pba->N_q_ddm_log; index_q++) {
+      pvecback_integration[pba->index_bi_chi_ddm_d1_log + index_q] = 0.0;
+      pvecback_integration[pba->index_bi_chi_ddm_d2_log + index_q] = 0.0;
+    }
+  }
+
   /** - Fix initial value of \f$ \phi, \phi' \f$
    * set directly in the radiation attractor => fixes the units in terms of rho_ur
    *
@@ -2321,6 +2927,7 @@ int background_initial_conditions(
   }
 
   /* Infer pvecback from pvecback_integration */
+  if (pba->has_ddm) pvecback[pba->index_bg_H] = sqrt(rho_rad);
   class_call(background_functions(pba, a, pvecback_integration, normal_info, pvecback),
              pba->error_message,
              pba->error_message);
@@ -2367,7 +2974,7 @@ int background_initial_conditions(
 
   /** - return the value finally chosen for the initial log(a) */
   *loga_ini = log(a);
-
+  
   return _SUCCESS_;
 
 }
@@ -2479,6 +3086,11 @@ int background_output_titles(
   class_store_columntitle(titles,"(.)rho_g",_TRUE_);
   class_store_columntitle(titles,"(.)rho_b",_TRUE_);
   class_store_columntitle(titles,"(.)rho_cdm",pba->has_cdm);
+  class_store_columntitle(titles,"(.)rho_ddm",pba->has_ddm);
+  class_store_columntitle(titles,"(.)rho_ddm_d1",pba->has_ddm);
+  class_store_columntitle(titles,"(.)rho_ddm_d2",pba->has_ddm);
+  class_store_columntitle(titles,"(.)p_d1",pba->has_ddm);
+  class_store_columntitle(titles,"(.)p_d2",pba->has_ddm);
   class_store_columntitle(titles,"(.)rho_idm",pba->has_idm);
   if (pba->has_ncdm == _TRUE_) {
     for (n=0; n<pba->N_ncdm; n++) {
@@ -2554,6 +3166,15 @@ int background_output_data(
     class_store_double(dataptr,pvecback[pba->index_bg_rho_g],_TRUE_,storeidx);
     class_store_double(dataptr,pvecback[pba->index_bg_rho_b],_TRUE_,storeidx);
     class_store_double(dataptr,pvecback[pba->index_bg_rho_cdm],pba->has_cdm,storeidx);
+
+	if (pba->has_ddm){
+      class_store_double(dataptr,pvecback[pba->index_bg_rho_ddm],pba->has_ddm,storeidx);
+      class_store_double(dataptr,pvecback[pba->index_bg_rho_d1],pba->has_ddm,storeidx);
+      class_store_double(dataptr,pvecback[pba->index_bg_rho_d2],pba->has_ddm,storeidx);
+      class_store_double(dataptr,pvecback[pba->index_bg_p_d1],pba->has_ddm,storeidx);
+      class_store_double(dataptr,pvecback[pba->index_bg_p_d2],pba->has_ddm,storeidx);
+	}
+
     class_store_double(dataptr,pvecback[pba->index_bg_rho_idm],pba->has_idm,storeidx);
     if (pba->has_ncdm == _TRUE_) {
       for (n=0; n<pba->N_ncdm; n++) {
@@ -2562,7 +3183,7 @@ int background_output_data(
       }
     }
 
-    if (pba->has_ncdmfft == _TRUE_) {
+    /*if (pba->has_ncdmfft == _TRUE_) {
       int index_nq=0;
       for (int i=0; i<pba->N_ncdm; i++) {
         for (int j=0; j<pba->q_size_ncdm[i]; j++) {
@@ -2570,7 +3191,7 @@ int background_output_data(
           index_nq += 1;
         }
       }
-    }
+    }*/
 
     class_store_double(dataptr,pvecback[pba->index_bg_rho_lambda],pba->has_lambda,storeidx);
     class_store_double(dataptr,pvecback[pba->index_bg_rho_fld],pba->has_fld,storeidx);
@@ -2659,7 +3280,6 @@ int background_derivs(
   class_call(background_functions(pba, a, y, normal_info, pvecback),
              pba->error_message,
              error_message);
-
   /** - Short hand notation for Hubble */
   H = pvecback[pba->index_bg_H];
 
@@ -2668,6 +3288,8 @@ int background_derivs(
 
   /** - calculate derivative of conformal time \f$ d\tau/dloga = 1/aH \f$ */
   dy[pba->index_bi_tau] = 1./a/H;
+
+  //printf("%e %e %e %e %e %e\n",a, H, y[pba->index_bi_time],y[pba->index_bi_tau],dy[pba->index_bi_time],dy[pba->index_bi_tau]);
 
   class_test(pvecback[pba->index_bg_rho_g] <= 0.,
              error_message,
@@ -2725,6 +3347,42 @@ int background_derivs(
     dy[pba->index_bi_phi_prime_scf] = - 2*y[pba->index_bi_phi_prime_scf] - a*dV_scf(pba,y[pba->index_bi_phi_scf])/H ;
   }
 
+  if (pba->has_ddm == _TRUE_) {
+    double m1 = pba->epsilon_d1 / (pba->T_cmb * _eV_over_K_);
+	double m2 = pba->epsilon_d2 / (pba->T_cmb * _eV_over_K_);
+	double p_prod_eV = background_ddm_p_prod_eV(pba);
+    for (int index_q = 0; index_q < pba->N_q_ddm_lin; index_q++) {
+      double q = pba->q_ddm_lin[index_q];
+      double eps1 = sqrt(q*q + a*a*m1*m1);
+      double eps2 = sqrt(q*q + a*a*m2*m2);
+      double a_q = q * (pba->T_cmb * _eV_over_K_) / p_prod_eV;
+      /* dchi/d ln a = v/(aH) = q/eps/(aH) */
+      if (a >= a_q){
+        dy[pba->index_bi_chi_ddm_d1_lin + index_q] = q / eps1 / a / H;
+        dy[pba->index_bi_chi_ddm_d2_lin + index_q] = q / eps2 / a / H;
+      }
+      else{
+        dy[pba->index_bi_chi_ddm_d1_lin + index_q] = 0.;
+        dy[pba->index_bi_chi_ddm_d2_lin + index_q] = 0.;
+      }
+    }
+    for (int index_q = 0; index_q < pba->N_q_ddm_log; index_q++) {
+      double q = pba->q_ddm_log[index_q];
+      double eps1 = sqrt(q*q + a*a*m1*m1);
+      double eps2 = sqrt(q*q + a*a*m2*m2);
+      double a_q = q * (pba->T_cmb * _eV_over_K_) / p_prod_eV;
+      if (a >= a_q){
+        dy[pba->index_bi_chi_ddm_d1_log + index_q] = q / eps1 / a / H;
+        dy[pba->index_bi_chi_ddm_d2_log + index_q] = q / eps2 / a / H;
+      }
+      else{
+        dy[pba->index_bi_chi_ddm_d1_log + index_q] = 0.;
+        dy[pba->index_bi_chi_ddm_d2_log + index_q] = 0.;
+      }
+    }
+
+  }
+
   return _SUCCESS_;
 
 }
@@ -2770,7 +3428,6 @@ int background_sources(
 
   /** - localize the row inside background_table where the current values must be stored */
   bg_table_row = pba->background_table + index_loga*pba->bg_size;
-
   /** - scale factor a (in fact, given our normalisation conventions, this stands for a/a_0) */
   a = exp(loga);
 
@@ -2786,7 +3443,7 @@ int background_sources(
   class_call(background_functions(pba, a, y, long_info, bg_table_row),
              pba->error_message,
              pba->error_message);
-
+ 
   return _SUCCESS_;
 
 }

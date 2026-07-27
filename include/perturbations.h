@@ -250,6 +250,7 @@ struct perturbations
   short has_source_delta_g;    /**< do we need source for delta of gammas? */
   short has_source_delta_b;    /**< do we need source for delta of baryons? */
   short has_source_delta_cdm;  /**< do we need source for delta of cold dark matter? */
+  short has_source_delta_ddm;  /**< do we need source for delta of decaying dark matter? */
   short has_source_delta_idm;  /**< do we need source for delta of interacting dark matter */
   short has_source_delta_idr;  /**< do we need source for delta of interacting dark radiation? */
   short has_source_delta_dcdm; /**< do we need source for delta of DCDM? */
@@ -300,6 +301,8 @@ struct perturbations
   int index_tp_delta_cdm; /**< index value for delta of cold dark matter */
   int index_tp_delta_idm; /**< index value for delta of interacting dark matter */
   int index_tp_delta_dcdm;/**< index value for delta of DCDM */
+  int index_tp_delta_ddm_d1;/**< index value for delta of first decay product from DDM */
+  int index_tp_delta_ddm_d2;/**< index value for delta of second decay product from DDM */
   int index_tp_delta_fld;  /**< index value for delta of dark energy */
   int index_tp_delta_scf;  /**< index value for delta of scalar field */
   int index_tp_delta_dr; /**< index value for delta of decay radiation */
@@ -376,13 +379,19 @@ struct perturbations
   int N_G2_freq_max;       /**< the maximum # of frequencies for NUFFT with G2 **/
   int ntrans;              /**< dimension for vectorization of NUFFT **/
 
-  finufft_plan * list_r2c_plans_ncdmfinufft_G1;  // (NL)
-  finufft_plan * list_c2r_plans_ncdmfinufft_G1;  // (NL)
-  finufft_plan * list_r2c_plans_ncdmfinufft_G2;  // (NL)
-  finufft_plan * list_c2r_plans_ncdmfinufft_G2;  // (NL)
+  finufft_plan * list_r2c_plans_finufft_short;  // real to complex plan (short)
+  finufft_plan * list_c2r_plans_finufft_short;  // complex to real plan (short)
+  finufft_plan * list_r2c_plans_finufft_long;  // real to complex plan (long)
+  finufft_plan * list_c2r_plans_finufft_long;  // complex to real plan (long)
   
   double *xi_G1, *w8_G1;
   double **xi_G2, **w8_G2;
+  int has_ddm;
+  double *q_ddm;
+  double *lnq_ddm;
+  double *f0_ddm;              /* phase-space density in your units */
+  double *df0dlnq_ddm;              /* phase-space density in your units */
+  double *a_ddm_q;
   double *xx;
   double **j_array, **dj_array, **d2j_array;
 
@@ -621,13 +630,15 @@ struct perturbations_workspace
   int N_loops_ncdmfft;         /**< max loop of the solve evaluate process. Obtained from precision file */
   double ncdm_fluid_trigger_tau_over_tau_k;
 
-  finufft_plan r2c_plan_ncdmfinufft_G1;  // (NL)
-  finufft_plan c2r_plan_ncdmfinufft_G1;  // (NL)
-  finufft_plan r2c_plan_ncdmfinufft_G2;  // (NL)
-  finufft_plan c2r_plan_ncdmfinufft_G2;  // (NL)
+  finufft_plan r2c_plan_finufft_short;  // (NL)
+  finufft_plan c2r_plan_finufft_short;  // (NL)
+  finufft_plan r2c_plan_finufft_long;  // (NL)
+  finufft_plan c2r_plan_finufft_long;  // (NL)
 
   double tau_ini;
   double * xi_G2, * w8_G2;
+  double * xi_G_ddm, * w8_G_ddm;
+  int N_G_ddm;             
 
   Gcoefficients * Acoeff;
   Gcoefficients * Bcoeff;
@@ -664,11 +675,11 @@ struct perturbations_workspace
 
   double * a_ncdmfft; /**< the scale factor for ncdmfft*/
 
-  double * eta_prime_ncdmfft;   /**< eta_prime sources for calculating the first N_loops_ncdmfft-1 roudns */
-  double * h_prime_ncdmfft;   /**< h_prime sources for calculating the first N_loops_ncdmfft-1 roudns */
-  double * eta_prime_prime_ncdmfft;   /**< eta_prime sources for calculating the first N_loops_ncdmfft-1 roudns */
-  double * h_prime_prime_ncdmfft;   /**< h_prime sources for calculating the first N_loops_ncdmfft-1 roudns */
-  double * Hubble_ncdmfft;   /**< h_prime sources for calculating the first N_loops_ncdmfft-1 roudns */
+  double * eta_prime_ncdmfft, * eta_prime_ncdmfft_spline;   /**< eta_prime sources for calculating the first N_loops_ncdmfft-1 roudns */
+  double * h_prime_ncdmfft, * h_prime_ncdmfft_spline;   /**< h_prime sources for calculating the first N_loops_ncdmfft-1 roudns */
+  double * eta_prime_prime_ncdmfft, * eta_prime_prime_ncdmfft_spline;   /**< eta_prime sources for calculating the first N_loops_ncdmfft-1 roudns */
+  double * h_prime_prime_ncdmfft, * h_prime_prime_ncdmfft_spline;   /**< h_prime sources for calculating the first N_loops_ncdmfft-1 roudns */
+  double * Hubble_ncdmfft, * Hubble_ncdmfft_spline;   /**< h_prime sources for calculating the first N_loops_ncdmfft-1 roudns */
 
   double ** psi_0_ncdmfft;      /**< the phi_l for ncdmfft. psi0_ncdmfft[q_index][tau_index]  */
   double ** psi_1_ncdmfft;      /**< the phi_l for ncdmfft */
@@ -676,6 +687,71 @@ struct perturbations_workspace
 
   double ** psi_ell_ic_ncdmfft_approx;      /**< the phi_l for ncdmfft */
   int index_tau_ic_ncdmfft_approx;
+
+  /* =========================================================
+   * NEW: IE / NUFFT workspace for DCDM daughters
+   * ========================================================= */
+    /* --- DCDM daughters IE/NUFFT workspace (NL) --- */
+
+  int N_q_ddm_lin;              /**< number of q-bins for daughter distributions */
+  int N_q_ddm_log;              /**< number of q-bins for daughter distributions */
+  int N_a_ddm;      /* number of a-steps for lin grid */
+  int N_a_ddm_log;  /* number of a-steps for log grid */
+  int N_a_step;
+  int N_d_ddm;
+  double du;
+  double delta_ddm_d1, delta_ddm_d2;
+  double theta_ddm_d1, theta_ddm_d2;
+  double shear_ddm_d1, shear_ddm_d2;
+
+  /* χ-based x = k χ_q(τ,τ_f) sampling for each daughter and each q-bin */
+  double *** xi_ddmfft_sampling_lin; /**< [2][N_q_ddm_lin][Na_lin] */
+  double *** a_ddmfft_interp_lin;    /**< [2][N_q_ddm_lin][N_G2] */
+  double *   a_ddmfft_lin;           /**< scale-factor grid for lin sampling */
+  double *** xi_ddmfft_sampling_log; /**< [2][N_q_ddm_log][Na_log] */
+  double *** a_ddmfft_interp_log;    /**< [2][N_q_ddm_log][N_G2] */
+  double *   a_ddmfft_log;           /**< scale-factor grid for log sampling */
+
+  /* multipole solutions Ψ_ℓ for daughters – lin grid (ℓ=0,1,2) */
+  double *** Df_0_ddmfft_lin;        /**< [2][N_q_lin][N_G2*2] */
+  double *** Df_1_ddmfft_lin;
+  double *** Df_2_ddmfft_lin;
+  double *** Df_0_ddmfft_spline_lin; /**< [2][N_q_lin][N_G2] */
+  double *** Df_1_ddmfft_spline_lin;
+  double *** Df_2_ddmfft_spline_lin;
+
+  /* multipole solutions Ψ_ℓ for daughters – log grid (ℓ=0,1,2) */
+  double *** Df_0_ddmfft_log;        /**< [2][N_q_log][N_G2*2] */
+  double *** Df_1_ddmfft_log;
+  double *** Df_2_ddmfft_log;
+  double *** Df_0_ddmfft_spline_log; /**< [2][N_q_log][N_G2] */
+  double *** Df_1_ddmfft_spline_log;
+  double *** Df_2_ddmfft_spline_log;
+
+  /* integrated stress-energy for daughters – lin grid */
+  double ** rho_delta_ddmfft;                /**< [2][2*Na] */
+  double ** rho_delta_ddmfft_spline;         /**< [2][Na] */
+  double ** rho_plus_p_theta_ddmfft;
+  double ** rho_plus_p_theta_ddmfft_spline;
+  double ** rho_plus_p_shear_ddmfft;
+  double ** rho_plus_p_shear_ddmfft_spline;
+  double ** delta_p_ddmfft;
+  double ** delta_p_ddmfft_spline;
+
+  /* integrated stress-energy for daughters – log grid */
+  double ** rho_delta_ddmfft_log;
+  double ** rho_delta_ddmfft_spline_log;
+  double ** rho_plus_p_theta_ddmfft_log;
+  double ** rho_plus_p_theta_ddmfft_spline_log;
+  double ** rho_plus_p_shear_ddmfft_log;
+  double ** rho_plus_p_shear_ddmfft_spline_log;
+  double ** delta_p_ddmfft_log;
+  double ** delta_p_ddmfft_spline_log;
+
+  /* store δχ(k,τ) along the same τ-grid to build the injection source */
+  double *delta_chi_ddmfft;
+  double *delta_chi_ddmfft_spline;
+
 
   double delta_m;	/**< relative density perturbation of all non-relativistic species */
   double theta_m;	/**< velocity divergence theta of all non-relativistic species */
@@ -730,7 +806,7 @@ struct perturbations_workspace
 
   //@}
 
-};
+} ;
 
 /**
  * Structure pointing towards all what the function that perturbations_derivs
@@ -1098,6 +1174,13 @@ extern "C" {
     double * accumulator_2
     );
 
+  int perturbation_workspace_fill_fft(struct precision * ppr,
+                                  struct background * pba,
+                                  struct perturbations * ppt,
+                                  struct perturbations_workspace * ppw,
+                                  double k,
+                                  double tau_ini);
+
   int perturbation_workspace_fill_ncdmfft(struct precision * ppr,
                                   struct background * pba,
                                   struct perturbations * ppt,
@@ -1110,6 +1193,70 @@ extern "C" {
                                         struct perturbations_workspace * ppw
                                         );
 
+  int perturbation_workspace_free_fft(struct perturbations * ppt,
+                                        struct background * pba,
+                                        struct perturbations_workspace * ppw
+                                        );
+
+  int perturbation_workspace_fill_ddmfft(
+       struct precision * ppr,
+       struct background * pba,
+       struct perturbations * ppt,
+       struct perturbations_workspace * ppw,
+       double k);
+
+  int perturbations_calculate_Df_ddmfft(struct precision * ppr,
+                            struct background * pba,
+                            struct perturbations * ppt,
+                            struct perturbations_workspace * ppw,
+                            double k);
+ 
+  int perturbations_initial_condition_ddmfft(
+    struct background * pba,
+    struct perturbations * ppt,
+    struct perturbations_workspace * ppw,
+    double k,
+    int index_d,
+    int index_q,
+    int set_index,
+    int ell,
+    double * accumulator
+  );
+
+  int perturbations_convolve_ddmfft(
+       struct precision * ppr,
+       struct background * pba,
+       struct perturbations * ppt,
+       struct perturbations_workspace * ppw,
+       double k,
+       int index_d,
+       int index_q,
+       int set_index,
+       double * accumulator_0,
+       double * accumulator_1,
+       double * accumulator_2
+       );
+
+  int perturbations_ddm_small_scale_approx(
+    struct precision * ppr,
+    struct background * pba,
+    struct perturbations * ppt,
+    struct perturbations_workspace * ppw,
+    double k,
+    int index_d,
+    int index_q,
+    int set_index,
+    double * accumulator_0,
+    double * accumulator_1,
+    double * accumulator_2
+    );
+
+  int perturbation_workspace_free_ddmfft(
+       struct perturbations * ppt,
+       struct background * pba,
+       struct perturbations_workspace * ppw);
+
+
 #ifdef __cplusplus
 }
 #endif
@@ -1118,3 +1265,4 @@ extern "C" {
 
 #endif
 /* @endcond */
+
