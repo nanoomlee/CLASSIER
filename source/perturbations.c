@@ -3841,6 +3841,11 @@ int perturbations_prepare_k_output(struct background * pba,
       class_store_columntitle(ppt->scalar_titles, "rho_plus_p_theta_fld", pba->has_fld);
       class_store_columntitle(ppt->scalar_titles, "delta_p_fld", pba->has_fld);
 
+      if (ppt->gauge == synchronous) {
+        class_store_columntitle(ppt->scalar_titles,"eta_prime",_TRUE_);
+        class_store_columntitle(ppt->scalar_titles,"h_prime",_TRUE_);
+      }
+
       ppt->number_of_scalar_titles =
         get_number_of_titles(ppt->scalar_titles);
     }
@@ -9114,6 +9119,10 @@ int perturbations_print_variables(double tau,
     class_store_double(dataptr, ppw->rho_plus_p_theta_fld, pba->has_fld, storeidx);
     class_store_double(dataptr, ppw->delta_p_fld, pba->has_fld, storeidx);
     //fprintf(ppw->perturbations_output_file,"\n");
+    if (ppt->gauge == synchronous) {
+      class_store_double(dataptr, pvecmetric[ppw->index_mt_eta_prime], _TRUE_, storeidx);
+      class_store_double(dataptr, pvecmetric[ppw->index_mt_h_prime], _TRUE_, storeidx);
+    }
 
   }
   /** - for tensor modes: */
