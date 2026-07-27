@@ -615,6 +615,7 @@ struct perturbations_workspace
   double * delta_ncdm;	/**< relative density perturbation of each ncdm species */
   double * theta_ncdm;	/**< velocity divergence theta of each ncdm species */
   double * shear_ncdm;	/**< shear for each ncdm species */
+  double * delta_p_over_delta_rho_ncdm;
 
   int index_loop_ncdmfft;     /**< current loop of the ncdmfft process */
   int N_loops_ncdmfft;         /**< max loop of the solve evaluate process. Obtained from precision file */
