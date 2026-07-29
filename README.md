@@ -1,17 +1,37 @@
-# CLASSIER: CLASS Integral Equation Revision 
+# CLASSIER-DDM: CLASS Integral Equation Revision for Decaying Dark Matter
 
-This is a modified version of CLASS, CLASS Integral Equation Revision (CLASSIER). The Boltzmann hierarchy for non-cold relics (ncdm) is replaced with the integral equations (IEs). The integral solutions for perturbations of ncdm phase-space-density distribution are computed by convolutions using non-uniform FFTs (NUFFTs). The code is currently based on CLASS v.3.2.2.
+This is an extension of [CLASSIER](https://github.com/nanoomlee/CLASSIER) that implements the decaying dark matter (DDM) model via the integral-equation approach. A fraction $f$ of cold dark matter undergoes two-body decays into two lighter decay products with arbitrary masses, naturally encompassing both the massless limit (dark radiation) and the massive limit (warm decay products). The perturbations of the decay products are evaluated via integral equations solved iteratively, requiring neither a Boltzmann hierarchy nor any fluid approximation. The code is based on CLASS v.3.2.2.
 
-The code requires seperate installations of fftw3 (https://www.fftw.org) and finufft (https://finufft.readthedocs.io/en/latest/), and path to each should be given in Makefile (line 50, 51).
+The code requires separate installations of fftw3 (https://www.fftw.org) and finufft (https://finufft.readthedocs.io/en/latest/), and the path to each should be given in the Makefile (lines 50, 51).
+
+## DDM parameters
+
+The following DDM-specific parameters can be set in the `.ini` file:
+
+- `f_ddm`: fraction of decaying dark matter with respect to total dark matter
+- `Gamma_ddm`: decay rate $\Gamma$ [Mpc$^{-1}$]
+- `epsilon_d1`, `epsilon_d2`: mass ratios of the two decay products with respect to the decaying particle, $\varepsilon_i \equiv m_{\chi_i}/m_\chi$. For equal-mass decay products, the kick velocity is $v_{\rm kick} = c\sqrt{1-(\varepsilon_1+\varepsilon_2)^2}$
+- `N_q_ddm_bg`: number of momentum bins for the background evolution (default: 1000)
+- `N_q_ddm`: number of momentum bins for the perturbation evolution (default: 100)
+- `ddm_qbin_scheme`: momentum binning scheme, `linear` (default) or `hybrid`
+- `N_loops_ncdmfft`: number of iterations for the iterative integral-equation method (default: 2)
+
+Note: `ncdmfft = yes` must be set, and it is recommended to set `kmin_ncdmfft` to a value larger than `k_max` to avoid applying the integral-equation method to massive neutrinos simultaneously. Also note that `omega0_lambda_ddm` should be used instead of the usual `h` or `Omega_Lambda` to specify the dark energy density, as the Hubble constant is determined after the background evolution.
+
+A minimal example input file is provided in `DDM.ini`.
 
 ## References
 
-If you use CLASSIER, please refer to:
+If you use CLASSIER-DDM, please cite:
 
-1. [N. Lee, J. L. Bernal, S. Günther, L. Ji, M. Kamionkowski, Phys. Rev. D 112, 043529 (2025)](https://journals.aps.org/prd/abstract/10.1103/fs6c-zbzf)
-2. [N. Lee, Y. Ali-Haimoud, M. Kamionkowski (arXiv:2510.20821)](https://arxiv.org/abs/2510.20821)
-3. [L. Ji, M. Kamionkowski, J. L. Bernal, Phys. Rev. D 106, 103531 (2022)](https://journals.aps.org/prd/abstract/10.1103/PhysRevD.106.103531)
-4. [M. Kamionkowski, Phys. Rev. D 104, 063512 (2021)](https://journals.aps.org/prd/abstract/10.1103/PhysRevD.104.063512)
+1. [N. Lee, A. Bencke, M. Kamionkowski (arXiv:2607.24910)](https://arxiv.org/abs/2607.24910)
+
+If you use CLASSIER, please also cite:
+
+2. [N. Lee, J. L. Bernal, S. Günther, L. Ji, M. Kamionkowski, Phys. Rev. D 112, 043529 (2025)](https://journals.aps.org/prd/abstract/10.1103/fs6c-zbzf)
+3. [N. Lee, Y. Ali-Haimoud, M. Kamionkowski,  Phys.Rev.D 113, 043525 (2026)](https://journals.aps.org/prd/abstract/10.1103/v219-d6tz)
+4. [L. Ji, M. Kamionkowski, J. L. Bernal, Phys. Rev. D 106, 103531 (2022)](https://journals.aps.org/prd/abstract/10.1103/PhysRevD.106.103531)
+5. [M. Kamionkowski, Phys. Rev. D 104, 063512 (2021)](https://journals.aps.org/prd/abstract/10.1103/PhysRevD.104.063512)
 
 You may also refer to the following papers, on which this work heavily relies:
 
@@ -29,6 +49,7 @@ FINUFFT:
 
 <br />
 <br />
+
 
 CLASS: Cosmic Linear Anisotropy Solving System  {#mainpage}
 ==============================================
