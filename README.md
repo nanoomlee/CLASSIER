@@ -10,7 +10,7 @@ The following DDM-specific parameters can be set in the `.ini` file:
 
 - `f_ddm`: fraction of decaying dark matter with respect to total dark matter
 - `Gamma_ddm`: decay rate $\Gamma$ [Mpc$^{-1}$]
-- `epsilon_d1`, `epsilon_d2`: mass ratios of the two decay products with respect to the decaying particle, $\varepsilon_i \equiv m_{\chi_i}/m_\chi$. For equal-mass decay products, the kick velocity is $v_{\rm kick} = c\sqrt{1-(\varepsilon_1+\varepsilon_2)^2}$
+- `epsilon_d1`, `epsilon_d2`: mass ratios of the two decay products with respect to the decaying particle, $\varepsilon_i \equiv m_{\chi_i}/m_\chi$.
 - `N_q_ddm_bg`: number of momentum bins for the background evolution (default: 1000)
 - `N_q_ddm`: number of momentum bins for the perturbation evolution (default: 100)
 - `ddm_qbin_scheme`: momentum binning scheme, `linear` (default) or `hybrid`
