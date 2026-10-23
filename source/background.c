@@ -549,14 +549,18 @@ static int background_fill_f0_ddm_bg(struct background *pba,
 
   if (idx < 0 || idx >= pba->N_q_ddm_bg) idx = 0;
 
-  best = fabs(log(pba->q_ddm_bg[idx]) - log(q_dec));
+  double log_q_dec = log(q_dec);
+  best = fabs(log(pba->q_ddm_bg[idx]) - log_q_dec);
 
+  /* q_ddm_bg is strictly increasing, so the distance is V-shaped in i:
+     stop at the first non-improving bin (same result as a full scan). */
   for (i = MAX(1, idx); i < pba->N_q_ddm_bg; i++) {
-    d = fabs(log(pba->q_ddm_bg[i]) - log(q_dec));
+    d = fabs(log(pba->q_ddm_bg[i]) - log_q_dec);
     if (d < best) {
       best = d;
       idx  = i;
     }
+    else if (i > idx) break;
   }
   pba->last_qbin_ddm_bg = idx;
 
@@ -691,10 +695,11 @@ static int background_compute_rho_p_ddm(struct background *pba,
   double m1_over_T0 = pba->epsilon_d1 / T0_eV;
   double m2_over_T0 = pba->epsilon_d2 / T0_eV;
 
+  double dlnq = log(pba->q_ddm_bg[1]) - log(pba->q_ddm_bg[0]);
+
   for (i = pba->index_q_min_ddm_bg; i < pba->index_q_max_ddm_bg+2; i++) {
 
     double q    = pba->q_ddm_bg[i];
-    double dlnq = log(pba->q_ddm_bg[1]) - log(pba->q_ddm_bg[0]);
     double f0   = pba->f0_ddm_bg[i];
 
     double eps1 = sqrt(q*q + a*a*m1_over_T0*m1_over_T0);
@@ -2595,6 +2600,7 @@ int background_solve(
   pba->Omega0_b = pba->Omega0_b * pba->h*pba->h / (pba->h_ddm*pba->h_ddm);
   pba->Omega0_cdm = pba->Omega0_cdm * pba->h*pba->h / (pba->h_ddm*pba->h_ddm);
   pba->Omega0_ncdm_tot = pba->Omega0_ncdm_tot * pba->h*pba->h / (pba->h_ddm*pba->h_ddm);
+  pba->Omega_ini_ddm = pba->Omega_ini_ddm * pba->h*pba->h / (pba->h_ddm*pba->h_ddm);
   pba->h = pba->h_ddm;
   pba->H0 = pba->H0_ddm;
 
@@ -2722,6 +2728,8 @@ int background_solve(
     pba->Omega0_nfsm += pba->Omega0_idm;
   if (pba->has_dcdm == _TRUE_)
     pba->Omega0_nfsm += pba->Omega0_dcdm;
+  if (pba->has_ddm == _TRUE_)
+    pba->Omega0_nfsm += pba->Omega_ini_ddm;
   for (n_ncdm=0;n_ncdm<pba->N_ncdm; n_ncdm++) {
     /* here we define non-free-streaming matter as: any non-relatistic species with a dimensionless ratio m/T bigger than a threshold ppr->M_nfsm_threshold; if this threshold is of the order of 10^4, this corresponds to the condition "becoming non-relativistic during radiation domination". Beware: this definition won't work in the case in which the user passes a customised p.s.d. for ncdm, such that M_ncdm is not defined.  */
     if (pba->M_ncdm[n_ncdm] > ppr->M_nfsm_threshold) {
