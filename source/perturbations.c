@@ -927,6 +927,14 @@ int perturbations_init(
              ppt->error_message,
              ppt->error_message);
 
+  /** - if DDM is present, interpolate the background phase-space derivative
+      onto the perturbation-level q-grids once, single-threaded, here --
+      must run before the multi-threaded workspace-init loop below, since
+      every thread would otherwise race on writing the same pba-> fields */
+  class_call(perturbations_ddm_precompute_lin_log(pba,ppt),
+             ppt->error_message,
+             ppt->error_message);
+
   /** - create an array of workspaces in multi-thread case */
 
 #ifdef _OPENMP
@@ -2957,6 +2965,96 @@ int perturbations_get_k_list(
 }
 
 /**
+ * Interpolate the background DDM phase-space derivative
+ * (pba->df0dlnq_ddm_bg) onto the perturbation-level linear and log q-grids
+ * (pba->q_ddm_lin / pba->q_ddm_log), filling pba->df0dlnq_ddm_lin/log and
+ * pba->index_q_max_ddm_lin/log.
+ *
+ * This must be called exactly once, single-threaded, BEFORE the
+ * #pragma omp parallel region in perturbations_init that spawns per-thread
+ * calls to perturbations_workspace_init(). It used to live inside
+ * perturbations_workspace_init() itself, but that function runs once per
+ * OpenMP thread with no loop partitioning -- every thread executed this
+ * same block concurrently, all writing to these same shared pba-> fields
+ * (a data race), with no dependence on which thread/k-mode was running it
+ * (the computation only depends on already-finalized background
+ * quantities). Moving it here follows the same "compute once, then read
+ * only" pattern already used for perturbations_indices(),
+ * perturbations_timesampling_for_sources(), and
+ * perturbations_prepare_k_output() earlier in perturbations_init().
+ *
+ * @param pba        Input/Output: pointer to background structure (df0dlnq_ddm_lin/log, index_q_max_ddm_lin/log are filled here)
+ * @param ppt        Input: pointer to the perturbation structure
+ * @return the error status
+ */
+
+int perturbations_ddm_precompute_lin_log(
+                                         struct background * pba,
+                                         struct perturbations * ppt
+                                         ) {
+
+  if (ppt->has_ddm) {
+    ErrorMsg em;
+    int last_index = 0;
+    int N_q_background = pba->index_q_max_ddm_bg - pba->index_q_min_ddm_bg + 1;
+    double df0dlnq,q;
+
+    for (int i=0;i<pba->N_q_ddm_lin;i++){
+      q = pba->q_ddm_lin[i];
+      if ((q<pba->q_ddm_bg[pba->index_q_min_ddm_bg])||(q>pba->q_ddm_bg[pba->index_q_max_ddm_bg])) df0dlnq = 0.;
+      else{
+        class_call(array_interpolate_linear(pba->q_ddm_bg + pba->index_q_min_ddm_bg,
+                                            N_q_background,
+                                            pba->df0dlnq_ddm_bg + pba->index_q_min_ddm_bg,
+                                            1, q, &last_index, &df0dlnq, 1, em),
+                   ppt->error_message, ppt->error_message);
+        pba->df0dlnq_ddm_lin[i] = df0dlnq;
+        pba->index_q_max_ddm_lin = i;
+      }
+    }
+    int idx_qmax = pba->index_q_max_ddm_lin;
+    double q_current = pba->q_ddm_lin[idx_qmax];
+    double df0dlnq_current = fabs(pba->df0dlnq_ddm_lin[idx_qmax]);
+    double q_prev = (pba->q_ddm_lin[idx_qmax] + pba->q_ddm_lin[idx_qmax-1])/2.;
+    double df0dlnq_prev;
+    class_call(array_interpolate_linear(pba->q_ddm_bg + pba->index_q_min_ddm_bg,
+                                        N_q_background,
+                                        pba->df0dlnq_ddm_bg + pba->index_q_min_ddm_bg,
+                                        1, q_prev, &last_index, &df0dlnq_prev, 1, em),
+               ppt->error_message, ppt->error_message);
+    df0dlnq_prev = fabs(df0dlnq_prev);
+    double slope = log(df0dlnq_current/df0dlnq_prev) / log(q_current/q_prev);
+
+    for (int i=idx_qmax+1;i<pba->N_q_ddm_lin;i++){
+      if ((pba->a_ddm_q_lin[i]>pba->a_ddm_q_lin[i-1]) && (pba->a_ddm_q_lin[i]<1)){
+        q = pba->q_ddm_lin[i];
+        pba->df0dlnq_ddm_lin[i] = -exp( log(df0dlnq_current) + slope*log(q/q_current));
+        pba->index_q_max_ddm_lin = i;
+      }
+    }
+
+    if (pba->N_q_ddm_log>0){
+      for (int i=0;i<pba->N_q_ddm_log;i++){
+        q = pba->q_ddm_log[i];
+        if ((q<pba->q_ddm_bg[pba->index_q_min_ddm_bg])||(q>pba->q_ddm_bg[pba->index_q_max_ddm_bg])) df0dlnq = 0.;
+        else{
+          class_call(array_interpolate_linear(pba->q_ddm_bg + pba->index_q_min_ddm_bg,
+                                              N_q_background,
+                                              pba->df0dlnq_ddm_bg + pba->index_q_min_ddm_bg,
+                                              1, q, &last_index, &df0dlnq, 1, em),
+                     ppt->error_message, ppt->error_message);
+          pba->df0dlnq_ddm_log[i] = df0dlnq;
+          pba->index_q_max_ddm_log = i;
+        }
+      }
+    }
+  }
+
+  return _SUCCESS_;
+
+}
+
+/**
  * Initialize a perturbations_workspace structure. All fields are allocated
  * here, with the exception of the perturbations_vector '-->pv' field, which
  * is allocated separately in perturbations_vector_init. We allocate one
@@ -2990,67 +3088,17 @@ int perturbations_workspace_init(
   int index_ap;
   int l;
         
-  if (ppt->has_ddm){ 
-    ErrorMsg em;
-    int last_index = 0;
-    int N_q_background = pba->index_q_max_ddm_bg - pba->index_q_min_ddm_bg + 1;
-    double df0dlnq,q;
-
+  if (ppt->has_ddm){
+    /* pba->df0dlnq_ddm_lin/log and pba->index_q_max_ddm_lin/log are now
+       precomputed once, single-threaded, in perturbations_ddm_precompute_lin_log()
+       (called from perturbations_init() before this function is invoked
+       per-thread) -- doing that interpolation here instead used to race,
+       since every thread would concurrently write the same pba-> fields. */
     if (pba->epsilon_d1==pba->epsilon_d2) ppw->N_d_ddm = 1;
 	else ppw->N_d_ddm = 2;
 
     ppw->N_q_ddm_lin = pba->N_q_ddm_lin;
     ppw->N_q_ddm_log = pba->N_q_ddm_log;
-
-    for (int i=0;i<ppw->N_q_ddm_lin;i++){
-      q = pba->q_ddm_lin[i];
-      if ((q<pba->q_ddm_bg[pba->index_q_min_ddm_bg])||(q>pba->q_ddm_bg[pba->index_q_max_ddm_bg])) df0dlnq = 0.;
-      else{
-        class_call(array_interpolate_linear(pba->q_ddm_bg + pba->index_q_min_ddm_bg,
-                                            N_q_background,
-                                            pba->df0dlnq_ddm_bg + pba->index_q_min_ddm_bg,
-                                            1, q, &last_index, &df0dlnq, 1, em),
-                   ppt->error_message, ppt->error_message);
-        pba->df0dlnq_ddm_lin[i] = df0dlnq;
-        pba->index_q_max_ddm_lin = i;
-      }
-    }
-	int idx_qmax = pba->index_q_max_ddm_lin;
-	double q_current = pba->q_ddm_lin[idx_qmax];
-    double df0dlnq_current = fabs(pba->df0dlnq_ddm_lin[idx_qmax]);
-	double q_prev = (pba->q_ddm_lin[idx_qmax] + pba->q_ddm_lin[idx_qmax-1])/2.;
-    double df0dlnq_prev;
-    class_call(array_interpolate_linear(pba->q_ddm_bg + pba->index_q_min_ddm_bg,
-                                        N_q_background,
-                                        pba->df0dlnq_ddm_bg + pba->index_q_min_ddm_bg,
-                                        1, q_prev, &last_index, &df0dlnq_prev, 1, em),
-               ppt->error_message, ppt->error_message);
-    df0dlnq_prev = fabs(df0dlnq_prev);
-    double slope = log(df0dlnq_current/df0dlnq_prev) / log(q_current/q_prev);
-
-    for (int i=idx_qmax+1;i<ppw->N_q_ddm_lin;i++){
-	  if ((pba->a_ddm_q_lin[i]>pba->a_ddm_q_lin[i-1]) && (pba->a_ddm_q_lin[i]<1)){
-        q = pba->q_ddm_lin[i];
-        pba->df0dlnq_ddm_lin[i] = -exp( log(df0dlnq_current) + slope*log(q/q_current));
-        pba->index_q_max_ddm_lin = i;
-      }
-    }
-
-    if (pba->N_q_ddm_log>0){ 
-      for (int i=0;i<ppw->N_q_ddm_log;i++){
-        q = pba->q_ddm_log[i];
-        if ((q<pba->q_ddm_bg[pba->index_q_min_ddm_bg])||(q>pba->q_ddm_bg[pba->index_q_max_ddm_bg])) df0dlnq = 0.;
-        else{
-          class_call(array_interpolate_linear(pba->q_ddm_bg + pba->index_q_min_ddm_bg,
-                                              N_q_background,
-                                              pba->df0dlnq_ddm_bg + pba->index_q_min_ddm_bg,
-                                              1, q, &last_index, &df0dlnq, 1, em),
-                     ppt->error_message, ppt->error_message);
-          pba->df0dlnq_ddm_log[i] = df0dlnq;
-          pba->index_q_max_ddm_log = i;
-        }
-      }
-	}
   }
 
   // copy ncdm into workspace. It may be altered for ncdmfft.
@@ -3549,6 +3597,11 @@ int perturbations_solve(
     }
     tau = fmin(tau_q_min*0.99,tau);
   }
+
+  // Defaults for the no-ncdmfft, no-ddm case: the workspace is malloc'd, so
+  // without these the loop below runs an uninitialized number of times.
+  ppw->N_loops_ncdmfft = 1;
+  ppw->ncdm_fluid_approximation = ppr->ncdm_fluid_approximation;
 
   // Determine if we want to do ncdmfft calculations
   if ((ppt->has_ncdmfft) || (pba->has_ddm)){
@@ -6115,6 +6168,10 @@ int perturbations_initial_conditions(struct precision * ppr,
 
     if (pba->has_dcdm == _TRUE_) {
       rho_m += ppw->pvecback[pba->index_bg_rho_dcdm];
+    }
+
+    if (pba->has_ddm == _TRUE_) {
+      rho_m += ppw->pvecback[pba->index_bg_rho_ddm];
     }
 
     if (pba->has_dr == _TRUE_) {
@@ -12891,7 +12948,7 @@ int perturbation_workspace_fill_ddmfft(struct precision * ppr,
       double *xi_array, *a_array;
       xi_array = ppw->xi_ddmfft_sampling_lin[index_d][index_q];
       a_array = ppw->a_ddmfft_interp_lin[index_d][index_q];
-      double xi_f = xi_array[Na_q-1]; 
+      double xi_f = xi_array[Na_q-1];
       int last_index;
       ErrorMsg em;
       for (int i=0;i<ppw->N_G_ddm;i++){
@@ -13939,59 +13996,136 @@ fclose(fout);
   xi_i_p = (xi_i + xi_array[1])/2.;
   xi_f_m = fmax((xi_f + xi_array[N_xi-2])/2., xi_f*(1-Dlogxi));
 
-  double I10, I11, I12, I13, I14, I20, I21, I22, I23;
-  double J10, J11, J12, J13, J14, J20, J21, J22, J23;
-  I10 = I11 = I12 = I13 = I14 = I20 = I21 = I22 = I23 = 0;
-  J10 = J11 = J12 = J13 = J14 = J20 = J21 = J22 = J23 = 0;
+  double I10, I11, I12, I13, I14, I15, I16, I17, I20, I21, I22, I23, I24, I25, I26, I27;
+  double J10, J11, J12, J13, J14, J15, J16, J17, J20, J21, J22, J23, J24, J25, J26, J27;
+  I10 = I11 = I12 = I13 = I14 = I15 = I16 = I17 = I20 = I21 = I22 = I23 = I24 = I25 = I26 = I27 = 0;
+  J10 = J11 = J12 = J13 = J14 = J15 = J16 = J17 = J20 = J21 = J22 = J23 = J24 = J25 = J26 = J27 = 0;
   KG_direct[0] = KG_direct[N_G] = KG_direct[N_G+N_G] = (complex double) 0.;
-  double time1 = omp_get_wtime(); 
+  double time1 = omp_get_wtime();
+
+  /* Corrected integration method (see KG_direct_improvement_summary.txt,
+     "the way we currently do integral" fix): the block this replaces
+     interpolated GA_of_tau/GB_of_tau onto the (coarser, and in general
+     not co-located with the actual tau/xi sampling) output grid
+     ppw->xi_G_ddm BEFORE integrating -- i.e. it quadrature-integrated an
+     interpolated integrand on the output grid's own spacing, rather than
+     trapezoidally integrating the actual computed GA_of_tau/GB_of_tau
+     samples on their own (xi_array) grid. Fixed by: (1) accumulating the
+     raw/J moments via genuine trapezoidal panels directly between
+     consecutive REAL xi_array samples (xi_array[j-1], xi_array[j]), using
+     GA_of_tau/GB_of_tau at those exact indices with no interpolation, to
+     build a fully-resolved KG(xi) curve on the fine xi_array grid; then
+     (2) interpolating that smooth RESULT (not the raw, potentially
+     fast-varying integrand) onto the N_G output grid needed downstream. */
+  double *kg0_fine, *kg1_fine, *kg2_fine;
+  class_alloc(kg0_fine, N_xi * sizeof(double), ppt->error_message);
+  class_alloc(kg1_fine, N_xi * sizeof(double), ppt->error_message);
+  class_alloc(kg2_fine, N_xi * sizeof(double), ppt->error_message);
+  kg0_fine[0] = kg1_fine[0] = kg2_fine[0] = 0.;
+
+  for (int j=1; j<N_xi; j++){
+    double xm = xi_array[j-1];
+    xx = xi_array[j];
+    double dxx = (xx - xm) / 2.;
+
+    /* left endpoint (xi_array[j-1]) */
+    GG = GB_of_tau[j-1];
+    I20 += GG*dxx;
+    I21 += xm*GG*dxx;
+    I22 += xm*xm*GG*dxx;
+    I23 += xm*xm*xm*GG*dxx;
+    I24 += xm*xm*xm*xm*GG*dxx;
+    I25 += xm*xm*xm*xm*xm*GG*dxx;
+    I26 += xm*xm*xm*xm*xm*xm*GG*dxx;
+    I27 += xm*xm*xm*xm*xm*xm*xm*GG*dxx;
+    if (ppr->N_type_ddmfft==2){
+      GG = GA_of_tau[j-1];
+      I10 += GG*dxx;
+      I11 += xm*GG*dxx;
+      I12 += xm*xm*GG*dxx;
+      I13 += xm*xm*xm*GG*dxx;
+      I14 += xm*xm*xm*xm*GG*dxx;
+      I15 += xm*xm*xm*xm*xm*GG*dxx;
+      I16 += xm*xm*xm*xm*xm*xm*GG*dxx;
+      I17 += xm*xm*xm*xm*xm*xm*xm*GG*dxx;
+    }
+
+    /* right endpoint (xi_array[j]) */
+    GG = GB_of_tau[j];
+    I20 += GG*dxx;
+    I21 += xx*GG*dxx;
+    I22 += xx*xx*GG*dxx;
+    I23 += xx*xx*xx*GG*dxx;
+    I24 += xx*xx*xx*xx*GG*dxx;
+    I25 += xx*xx*xx*xx*xx*GG*dxx;
+    I26 += xx*xx*xx*xx*xx*xx*GG*dxx;
+    I27 += xx*xx*xx*xx*xx*xx*xx*GG*dxx;
+    if (ppr->N_type_ddmfft==2){
+      GG = GA_of_tau[j];
+      I10 += GG*dxx;
+      I11 += xx*GG*dxx;
+      I12 += xx*xx*GG*dxx;
+      I13 += xx*xx*xx*GG*dxx;
+      I14 += xx*xx*xx*xx*GG*dxx;
+      I15 += xx*xx*xx*xx*xx*GG*dxx;
+      I16 += xx*xx*xx*xx*xx*xx*GG*dxx;
+      I17 += xx*xx*xx*xx*xx*xx*xx*GG*dxx;
+    }
+
+    J20 = I20;
+    J21 = xx*I20 - I21;
+    J22 = xx*xx*I20-2*xx*I21+I22;
+    J23 = xx*xx*xx*I20-3*xx*xx*I21+3*xx*I22-I23;
+    J24 = xx*xx*xx*xx*I20-4*xx*xx*xx*I21+6*xx*xx*I22-4*xx*I23 + I24;
+    J25 = xx*xx*xx*xx*xx*I20-5*xx*xx*xx*xx*I21+10*xx*xx*xx*I22-10*xx*xx*I23+5*xx*I24-I25;
+    J26 = xx*xx*xx*xx*xx*xx*I20-6*xx*xx*xx*xx*xx*I21+15*xx*xx*xx*xx*I22-20*xx*xx*xx*I23+15*xx*xx*I24-6*xx*I25+I26;
+    J27 = xx*xx*xx*xx*xx*xx*xx*I20-7*xx*xx*xx*xx*xx*xx*I21+21*xx*xx*xx*xx*xx*I22-35*xx*xx*xx*xx*I23+35*xx*xx*xx*I24-21*xx*xx*I25+7*xx*I26-I27;
+
+    if (ppr->N_type_ddmfft==2){
+      J10 = I10;
+      J11 = xx*I10 - I11;
+      J12 = xx*xx*I10-2*xx*I11+I12;
+      J13 = xx*xx*xx*I10-3*xx*xx*I11+3*xx*I12-I13;
+      J14 = xx*xx*xx*xx*I10-4*xx*xx*xx*I11+6*xx*xx*I12-4*xx*I13 + I14;
+      J15 = xx*xx*xx*xx*xx*I10-5*xx*xx*xx*xx*I11+10*xx*xx*xx*I12-10*xx*xx*I13+5*xx*I14-I15;
+      J16 = xx*xx*xx*xx*xx*xx*I10-6*xx*xx*xx*xx*xx*I11+15*xx*xx*xx*xx*I12-20*xx*xx*xx*I13+15*xx*xx*I14-6*xx*I15+I16;
+      J17 = xx*xx*xx*xx*xx*xx*xx*I10-7*xx*xx*xx*xx*xx*xx*I11+21*xx*xx*xx*xx*xx*I12-35*xx*xx*xx*xx*I13+35*xx*xx*xx*I14-21*xx*xx*I15+7*xx*I16-I17;
+    }
+
+    /* 4-term (order <= 7) small-xi Taylor expansion, re-centered
+       J-moments -- see KG_direct_improvement_summary.txt Fix 2. */
+    kg0_fine[j] = J10 - J12/6. + J14/120. - J16/5040.
+                  - J20/3. + J22/10. - J24/168. + J26/6480.;
+    kg1_fine[j] = J11/3. - J13/30. + J15/840. - J17/45360.
+                  - J21/5. + J23/42. - J25/1080. + J27/55440.;
+    kg2_fine[j] = J12/15. - J14/210. + J16/7560.
+                  + J20*2./15. - J22*2./35. + J24/252. - J26/8910.;
+  }
+
+  /* Interpolate the fully-resolved fine-grid KG(xi) result (not the raw
+     integrand) onto the N_G output grid used by the rest of this function. */
   for (int i=0;i<N_G-1;i++){
     xx = ppw->xi_G_ddm[i]*xi_f/_PI_;
     if (xx<1){
-      double xx_next = ppw->xi_G_ddm[i+1]*xi_f/_PI_;
-      double dxx = xx_next - xx;
-      double xx_prev = ppw->xi_G_ddm[i-1]*xi_f/_PI_;
-	  if (i==0) dxx = (xx_next - xx)/2.;
-	  else dxx = (xx_next - xx_prev)/2.;
       if (xx>xi_f) xx=xi_f;
-
+      double kg0_i, kg1_i, kg2_i;
       class_call(array_interpolate_linear(
-               xi_array,
-               N_xi, GB_of_tau,
-               1, xx, &last_index, &GG, 1, em), ppt->error_message, ppt->error_message);
-      I20 += GG*dxx;
-      I21 += xx*GG*dxx;
-      I22 += xx*xx*GG*dxx;
-      I23 += xx*xx*xx*GG*dxx;
-
-      J20 = I20;
-      J21 = xx*I20 - I21;
-      J22 = xx*xx*I20-2*xx*I21+I22;
-      J23 = xx*xx*xx*I20-3*xx*xx*I21+3*xx*I22-I23;
-
-      if (ppr->N_type_ddmfft==2){
-        class_call(array_interpolate_linear(
-                 xi_array,
-                 N_xi, GA_of_tau,
-                 1, xx, &last_index, &GG, 1, em), ppt->error_message, ppt->error_message);
-        I10 += GG*dxx;
-        I11 += xx*GG*dxx;
-        I12 += xx*xx*GG*dxx;
-        I13 += xx*xx*xx*GG*dxx;
-        I14 += xx*xx*xx*xx*GG*dxx;
-
-        J10 = I10;
-        J11 = xx*I10 - I11;
-        J12 = xx*xx*I10-2*xx*I11+I12;
-        J13 = xx*xx*xx*I10-3*xx*xx*I11+3*xx*I12-I13;
-        J14 = xx*xx*xx*xx*I10-4*xx*xx*xx*I11+6*xx*xx*I12-4*xx*I13 + I14;
-      }
-
-      KG_direct[i+1] = (complex double) (J10 - J12/6. - J20/3. + J22/10.);
-      KG_direct[i+1+N_G] = (complex double) (J11/3. - J13/30. - J21/5. + J23/42.);
-      KG_direct[i+1+N_G+N_G] = (complex double) (J12/15. - J14/210. + J20*2./15. - J22*2./35.);
+               xi_array, N_xi, kg0_fine,
+               1, xx, &last_index, &kg0_i, 1, em), ppt->error_message, ppt->error_message);
+      class_call(array_interpolate_linear(
+               xi_array, N_xi, kg1_fine,
+               1, xx, &last_index, &kg1_i, 1, em), ppt->error_message, ppt->error_message);
+      class_call(array_interpolate_linear(
+               xi_array, N_xi, kg2_fine,
+               1, xx, &last_index, &kg2_i, 1, em), ppt->error_message, ppt->error_message);
+      KG_direct[i+1] = (complex double) kg0_i;
+      KG_direct[i+1+N_G] = (complex double) kg1_i;
+      KG_direct[i+1+N_G+N_G] = (complex double) kg2_i;
     }
   }
+  free(kg0_fine);
+  free(kg1_fine);
+  free(kg2_fine);
 
   if (xi_f<1){
     for (int i=0;i<N_G*ppr->N_ell;i++) KG[i] = KG_direct[i];

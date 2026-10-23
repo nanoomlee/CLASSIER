@@ -943,6 +943,11 @@ extern "C" {
                                struct perturbations * ppt
                                );
 
+  int perturbations_ddm_precompute_lin_log(
+                                           struct background * pba,
+                                           struct perturbations * ppt
+                                           );
+
   int perturbations_workspace_init(
                                    struct precision * ppr,
                                    struct background * pba,
