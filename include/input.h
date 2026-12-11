@@ -1,3 +1,4 @@
+/* Modified in 2026 for CLASSIER v2 by Nanoom Lee, Marc Kamionkowski */
 /** @file input.h Documented includes for input module */
 
 #ifndef __INPUT__
@@ -368,6 +369,11 @@ extern "C" {
                             struct distortions *psd,
                             struct output * pop,
                             ErrorMsg errmsg);
+
+  int input_classier_defaults(struct file_content * pfc,
+                              struct precision * ppr,
+                              struct perturbations * ppt,
+                              ErrorMsg errmsg);
 
   int input_read_parameters_general(struct file_content * pfc,
                                     struct background * pba,

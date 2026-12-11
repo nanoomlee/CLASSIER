@@ -1,6 +1,7 @@
 /* ===================================================================== */
 /* This is CLASS, the Cosmic Linear Anisotropy Solving System            */
 /* Copyright (C) 2026  Julien Lesgourgues, Thomas Tram, Nils Schoeneberg */
+/* Modified in 2026 for CLASSIER v2 by Nanoom Lee, Marc Kamionkowski     */
 /*                                                                       */
 /*  This library is free software; you can redistribute it and/or        */
 /*  modify it under the terms of the GNU Lesser General Public           */
@@ -45,6 +46,11 @@
 
 #include "perturbations.h"
 #include "parallel.h"
+#include <time.h>
+static double perturbations_photon_ie_K_at(struct perturbations * ppt, double tau, int * last);
+static double perturbations_ssa_window(struct precision * ppr, double X);
+/* wall-clock time (verbose IE statistics; replaces omp_get_wtime of the OpenMP version) */
+static double perturbations_ie_wtime(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + 1.e-9 * ts.tv_nsec; }
 
 
 /**
@@ -589,6 +595,79 @@ int perturbations_init(
 
   }
 
+
+  /** - photon integral equations: consistency checks and optical-depth table */
+  if (ppt->has_photon_ie == _TRUE_) {
+
+    if (ppt->perturbations_verbose > 0)
+      printf("  (w/ Integral-Equation replacing the scalar photon Boltzmann hierarchy after tight coupling)\n");
+
+    class_test(ppr->radiation_streaming_approximation != rsa_none,
+               ppt->error_message,
+               "photon_ie = yes requires radiation_streaming_approximation = 3 (none): the IE treats free streaming itself");
+    class_test(ppt->hierarchy != optimal,
+               ppt->error_message,
+               "photon_ie = yes is implemented with hierarchy = optimal (the default) only");
+    class_test(pth->has_idm_g == _TRUE_,
+               ppt->error_message,
+               "photon_ie = yes is not implemented with photon-idm interactions");
+    class_test(ppr->photon_ie_c_k >= ppr->photon_ie_x0,
+               ppt->error_message,
+               "photon_ie_c_k must be smaller than photon_ie_x0");
+
+    class_call(perturbations_photon_ie_K_table(pth,ppt),
+               ppt->error_message,
+               ppt->error_message);
+  }
+
+  /** - massless-neutrino integral equation: consistency checks */
+  if (ppt->has_ur_ie == _TRUE_) {
+
+    if (pba->has_ur == _FALSE_) {
+      ppt->has_ur_ie = _FALSE_;
+    }
+    else {
+      if (ppt->perturbations_verbose > 0)
+        printf("  (w/ Integral-Equation replacing the scalar massless-neutrino hierarchy beyond theta_ur)\n");
+
+      class_test(ppr->radiation_streaming_approximation != rsa_none,
+                 ppt->error_message,
+                 "ur_ie = yes requires radiation_streaming_approximation = 3 (none)");
+      class_test(ppr->ur_fluid_approximation != ufa_none,
+                 ppt->error_message,
+                 "ur_ie = yes requires ur_fluid_approximation = 3 (none): the IE treats free streaming itself");
+      class_test((ppt->three_ceff2_ur != 1.) || (ppt->three_cvis2_ur != 1.),
+                 ppt->error_message,
+                 "ur_ie = yes requires standard free-streaming ur (ceff2_ur = cvis2_ur = 1/3)");
+      class_test(pba->has_idr == _TRUE_,
+                 ppt->error_message,
+                 "ur_ie = yes is not implemented with interacting dark radiation");
+      class_test(ppr->ur_ie_c_k >= ppr->photon_ie_x0,
+                 ppt->error_message,
+                 "ur_ie_c_k must be smaller than photon_ie_x0");
+    }
+  }
+  /** - massive-neutrino integral equations: consistency checks */
+  if (ppt->has_ncdm_ie == _TRUE_) {
+    if (pba->has_ncdm == _FALSE_) {
+      ppt->has_ncdm_ie = _FALSE_;
+    }
+    else {
+      if (ppt->perturbations_verbose > 0)
+        printf("  (w/ Integral-Equations replacing the scalar ncdm Boltzmann hierarchy)\n");
+      class_test(ppr->ncdm_fluid_approximation != ncdmfa_none,
+                 ppt->error_message,
+                 "ncdm_ie = yes requires ncdm_fluid_approximation = 3 (none)");
+      class_test((ppr->ncdm_ie_xT <= ppr->ncdm_ie_x0) || (ppr->ncdm_ie_npass < 1),
+                 ppt->error_message,
+                 "ncdm_ie: need ncdm_ie_xT > ncdm_ie_x0 and ncdm_ie_npass >= 1");
+    }
+  }
+  if ((ppt->has_photon_ie == _TRUE_) && (ppr->photon_ie_ssa == 1)) {
+    class_test(ppr->photon_ie_quad_order != 3,
+               ppt->error_message,
+               "photon_ie_ssa = 1 is implemented with photon_ie_quad_order = 3 only");
+  }
   if (pba->has_fld == _TRUE_) {
 
     /* check values of w_fld at initial time and today. Since 'a' in the code stands for 'a/a_0', its current value is 1 by definition */
@@ -810,6 +889,7 @@ int perturbations_init(
             printf("\n");
           }
 
+          double mode_t0 = perturbations_ie_wtime();
           struct perturbations_workspace pw;
           class_call(perturbations_workspace_init(ppr,
                                                   pba,
@@ -835,6 +915,10 @@ int perturbations_init(
           class_call(perturbations_workspace_free(ppt,index_md,&pw),
                      ppt->error_message,
                      ppt->error_message);
+          /* wall time of this mode (workspace, evolution, sources), one thread */
+          if (ppr->perturbations_print_mode_times == 1)
+            printf("mode_time md=%d ic=%d k=%.10e t=%.6e\n", index_md, index_ic,
+                   ppt->k[index_md][index_k], perturbations_ie_wtime() - mode_t0);
           return _SUCCESS_;
 
         );
@@ -944,6 +1028,12 @@ int perturbations_free_noinput(
 
   int index_md,index_ic,index_tp;
   int filenum;
+
+  if ((ppt->has_perturbations == _TRUE_) && (ppt->has_photon_ie == _TRUE_)) {
+    free(ppt->photon_ie_K_tau);
+    free(ppt->photon_ie_K);
+    free(ppt->photon_ie_K_dkappa);
+  }
 
   if (ppt->has_perturbations == _TRUE_) {
 
@@ -2854,12 +2944,24 @@ int perturbations_workspace_init(
   int index_ap;
   int l;
 
+  /* ncdm moments in the ODE vector (_FALSE_ for the ncdm integral equations) */
+  ppw->has_ncdm_psi_evolution = pba->has_ncdm;
+  /* ncdm_ie: no ncdm variables in the ODE vector (scalars) */
+  if ((ppt->has_ncdm_ie == _TRUE_) && _scalars_) ppw->has_ncdm_psi_evolution = _FALSE_;
+  ppw->ncdm_ie_on = _FALSE_;
+  ppw->ncdm_ie_k = _FALSE_;
+  ppw->ie_rk = _FALSE_;
+  ppw->ncdm_ie_m1 = 0.;
+  ppw->ncdm_ie_m2 = 0.;
+
   /** - Compute maximum l_max for any multipole */;
   if (_scalars_) {
     ppw->max_l_max = MAX(ppr->l_max_g, ppr->l_max_pol_g);
     if (pba->has_ur == _TRUE_) ppw->max_l_max = MAX(ppw->max_l_max, ppr->l_max_ur);
     if ((pba->has_idr == _TRUE_) && (ppt->idr_nature == idr_free_streaming)) ppw->max_l_max = MAX(ppw->max_l_max, ppr->l_max_idr);
     if (pba->has_ncdm == _TRUE_) ppw->max_l_max = MAX(ppw->max_l_max, ppr->l_max_ncdm);
+    /* ncdm_ie: the low-k hierarchy (k <= ncdm_ie_k_hier) runs up to ncdm_ie_l_max_hier */
+    if ((pba->has_ncdm == _TRUE_) && (ppt->has_ncdm_ie == _TRUE_)) ppw->max_l_max = MAX(ppw->max_l_max, ppr->ncdm_ie_l_max_hier);
     if (pba->has_dr == _TRUE_) ppw->max_l_max = MAX(ppw->max_l_max, ppr->l_max_dr);
   }
 
@@ -3056,7 +3158,8 @@ int perturbations_workspace_init(
 
   if (_scalars_) {
 
-    if ((ppt->has_density_transfers == _TRUE_) || (ppt->has_velocity_transfers == _TRUE_) || (ppt->has_source_delta_m == _TRUE_)) {
+    if ((ppt->has_density_transfers == _TRUE_) || (ppt->has_velocity_transfers == _TRUE_) || (ppt->has_source_delta_m == _TRUE_)
+        || (ppt->has_ncdm_ie == _TRUE_)) {
 
       class_alloc(ppw->delta_ncdm,pba->N_ncdm*sizeof(double),ppt->error_message);
       class_alloc(ppw->theta_ncdm,pba->N_ncdm*sizeof(double),ppt->error_message);
@@ -3103,7 +3206,8 @@ int perturbations_workspace_free (
 
   if (_scalars_) {
 
-    if ((ppt->has_density_transfers == _TRUE_) || (ppt->has_velocity_transfers == _TRUE_) || (ppt->has_source_delta_m == _TRUE_)) {
+    if ((ppt->has_density_transfers == _TRUE_) || (ppt->has_velocity_transfers == _TRUE_) || (ppt->has_source_delta_m == _TRUE_)
+        || (ppt->has_ncdm_ie == _TRUE_)) {
       free(ppw->delta_ncdm);
       free(ppw->theta_ncdm);
       free(ppw->shear_ncdm);
@@ -3150,6 +3254,24 @@ int perturbations_solve_free(
   }
 
   return _SUCCESS_;
+}
+
+/**
+ * perturbations_solve_free() and, once the integral equations of this k are set up (ppw->ie_any_on),
+ * their workspace (perturbations_photon_ie_free()), on the error returns of perturbations_solve() after the IE set-up.
+ */
+
+int perturbations_solve_free_ie(
+                                struct perturbations * ppt,
+                                int * interval_number_of,
+                                double * interval_limit,
+                                int ** interval_approx,
+                                int interval_number,
+                                struct perturbations_workspace * ppw
+                                ) {
+  if (ppw->ie_any_on == _TRUE_)
+    perturbations_photon_ie_free(ppw);
+  return perturbations_solve_free(ppt, interval_number_of, interval_limit, interval_approx, interval_number, ppw);
 }
 
 /**
@@ -3247,6 +3369,10 @@ int perturbations_solve(
 
   /* energy densities needed to build the omega_m constant to set initial conditions for vector modes */
   double om, rho_m, rho_b, rho_r, rho_ur;
+  /* photon_ie: sampling and output routine handed to the evolver */
+  double * evolve_sampling;
+  int evolve_size;
+  int (*evolve_output)(double, double*, double*, int, void*, ErrorMsg);
 
   /** - initialize indices relevant for back/thermo tables search */
   ppw->last_index_back=0;
@@ -3500,6 +3626,40 @@ int perturbations_solve(
 
   /** - loop over intervals over which approximation scheme is uniform. For each interval: */
 
+  /** - integral equations (photon_ie, ur_ie, ncdm_ie): set up the IE nodes and the merged sampling for this k */
+  evolve_sampling = ppt->tau_sampling;
+  evolve_size = tau_actual_size;
+  evolve_output = perturbations_sources;
+  ppw->photon_ie_on = _FALSE_;
+  ppw->ur_ie_on = _FALSE_;
+  ppw->ie_any_on = _FALSE_;
+  ppw->ur_ssa_tau = -1.;
+  ppw->ur_ssa_on = _FALSE_;
+  ppw->g_ssa_tau = -1.;
+  ppw->g_qsa = _FALSE_;
+  ppw->g_ssa_on = _FALSE_;
+  /* ncdm_ie: integral equations for k > ncdm_ie_k_hier, Boltzmann hierarchy to ncdm_ie_l_max_hier below */
+  ppw->ncdm_ie_k = ((ppt->has_ncdm_ie == _TRUE_) && _scalars_ && (k > ppr->ncdm_ie_k_hier)) ? _TRUE_ : _FALSE_;
+  /* RK for this k: evolver = rk, or the low-k ncdm hierarchy of an ncdm_ie run
+     (the ndf15 Jacobian of a long ncdm hierarchy is expensive) */
+  ppw->ie_rk = ((ppr->evolver == rk) || ((ppt->has_ncdm_ie == _TRUE_) && _scalars_ && (ppw->ncdm_ie_k == _FALSE_)))
+    ? _TRUE_ : _FALSE_;
+  /* ncdm multipoles in the ODE vector unless the ncdm integral equations are used for this k */
+  ppw->has_ncdm_psi_evolution = ((pba->has_ncdm == _TRUE_) && (ppw->ncdm_ie_k == _FALSE_)) ? _TRUE_ : _FALSE_;
+  if (((ppt->has_photon_ie == _TRUE_) || (ppt->has_ur_ie == _TRUE_) || (ppt->has_ncdm_ie == _TRUE_)) && _scalars_) {
+    class_call_except(perturbations_photon_ie_setup(ppr, pba, pth, ppt, k, ppw,
+                                                    interval_number, interval_limit, interval_approx,
+                                                    ppt->tau_sampling, tau_actual_size),
+                      ppt->error_message,
+                      ppt->error_message,
+                      perturbations_solve_free_ie(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
+    if (ppw->ie_any_on == _TRUE_) {
+      evolve_sampling = ppw->ie_merged_tau;
+      evolve_size = ppw->ie_merged_size;
+      evolve_output = perturbations_photon_ie_output;
+    }
+  }
+
   for (index_interval=0; index_interval<interval_number; index_interval++) {
 
     /** - --> (a) fix the approximation scheme */
@@ -3552,9 +3712,23 @@ int perturbations_solve(
                       ppt->error_message,
                       perturbations_solve_free(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
 
+    /** - --> (c'') ncdm_ie: initial Psi_l of every bin and node 0 (before ur_ie, whose start evaluates the metric) */
+    if ((index_interval == 0) && (ppw->ncdm_ie_on == _TRUE_))
+      class_call_except(perturbations_ncdm_ie_start(&ppaw, interval_limit[0], ppt->error_message),
+                        ppt->error_message,
+                        ppt->error_message,
+                        perturbations_solve_free_ie(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
+
+    /** - --> (c') ur_ie: initial multipoles, node-0 sources and node 1 */
+    if ((index_interval == 0) && (ppw->ur_ie_on == _TRUE_))
+      class_call_except(perturbations_ur_ie_start(&ppaw, interval_limit[0], ppt->error_message),
+                        ppt->error_message,
+                        ppt->error_message,
+                        perturbations_solve_free_ie(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
+
     /** - --> (d) integrate the perturbations over the current interval. */
 
-    if (ppr->evolver == rk){
+    if ((ppr->evolver == rk) || (ppw->ie_rk == _TRUE_)){
       generic_evolver = evolver_rk;
     }
     else if (ppr->evolver == rkdp45){
@@ -3564,26 +3738,95 @@ int perturbations_solve(
       generic_evolver = evolver_ndf15;
     }
 
-    class_call_except(generic_evolver(perturbations_derivs,
-                                      interval_limit[index_interval],
-                                      interval_limit[index_interval+1],
-                                      ppw->pv->y,
-                                      ppw->pv->used_in_sources,
-                                      ppw->pv->pt_size,
-                                      &ppaw,
-                                      ppr->tol_perturbations_integration,
-                                      ppr->smallest_allowed_variation,
-                                      perturbations_timescale,
-                                      ppr->perturbations_integration_stepsize,
-                                      ppt->tau_sampling,
-                                      tau_actual_size,
-                                      perturbations_sources,
-                                      perhaps_print_variables,
-                                      ppt->error_message),
-                      ppt->error_message,
-                      ppt->error_message,
-                      perturbations_solve_free(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
+    /* SSA (ur and/or photons): the evolver is stopped at each tau* inside this interval, the IEs are no
+       longer advanced, and the integration restarts at tau* with the SSA values */
+    {
+      double t_lo = interval_limit[index_interval], t_hi = interval_limit[index_interval+1];
+      int n_piece, i_piece, has_u = _FALSE_, has_g = _FALSE_;
+      double piece[4];
+      if ((ppw->ur_ssa_tau > t_lo) && (ppw->ur_ssa_tau < t_hi) && (ppw->ur_ssa_on == _FALSE_)) has_u = _TRUE_;
+      if ((ppw->g_ssa_tau > t_lo) && (ppw->g_ssa_tau < t_hi) && (ppw->g_ssa_on == _FALSE_)) has_g = _TRUE_;
+      n_piece = 0; piece[0] = t_lo;
+      if (has_u && has_g && (ppw->ur_ssa_tau != ppw->g_ssa_tau)) {
+        piece[++n_piece] = MIN(ppw->ur_ssa_tau, ppw->g_ssa_tau);
+        piece[++n_piece] = MAX(ppw->ur_ssa_tau, ppw->g_ssa_tau);
+      }
+      else if (has_u) piece[++n_piece] = ppw->ur_ssa_tau;
+      else if (has_g) piece[++n_piece] = ppw->g_ssa_tau;
+      piece[++n_piece] = t_hi;
+      for (i_piece = 0; i_piece < n_piece; i_piece++) {
+        if (i_piece > 0) {
+          if (has_u && (piece[i_piece] == ppw->ur_ssa_tau))
+            class_call_except(perturbations_ur_ssa_start(&ppaw, ppw->ur_ssa_tau, ppt->error_message),
+                              ppt->error_message, ppt->error_message,
+                              perturbations_solve_free_ie(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
+          if (has_g && (piece[i_piece] == ppw->g_ssa_tau))
+            class_call_except(perturbations_photon_ssa_start(&ppaw, ppw->g_ssa_tau, ppt->error_message),
+                              ppt->error_message, ppt->error_message,
+                              perturbations_solve_free_ie(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
+        }
+        if ((ppw->ie_any_on == _TRUE_) && (ppw->ie_pc == _TRUE_)) {
+          /* photon_ie / ur_ie with ndf15: the step hook redoes a step when the IE variables at its nodes change (paper App. D) */
+          class_call_except(evolver_ndf15_hooked(perturbations_derivs,
+                                                 piece[i_piece],
+                                                 piece[i_piece+1],
+                                                 ppw->pv->y,
+                                                 ppw->pv->used_in_sources,
+                                                 ppw->pv->pt_size,
+                                                 &ppaw,
+                                                 ppr->tol_perturbations_integration,
+                                                 ppr->smallest_allowed_variation,
+                                                 perturbations_timescale,
+                                                 ppr->perturbations_integration_stepsize,
+                                                 evolve_sampling,
+                                                 evolve_size,
+                                                 evolve_output,
+                                                 perhaps_print_variables,
+                                                 perturbations_photon_ie_step_hook,
+                                                 ppt->error_message),
+                            ppt->error_message,
+                            ppt->error_message,
+                            perturbations_solve_free_ie(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
+        }
+        else {
+          class_call_except(generic_evolver(perturbations_derivs,
+                                            piece[i_piece],
+                                            piece[i_piece+1],
+                                            ppw->pv->y,
+                                            ppw->pv->used_in_sources,
+                                            ppw->pv->pt_size,
+                                            &ppaw,
+                                            ppr->tol_perturbations_integration,
+                                            ppr->smallest_allowed_variation,
+                                            perturbations_timescale,
+                                            ppr->perturbations_integration_stepsize,
+                                            evolve_sampling,
+                                            evolve_size,
+                                            evolve_output,
+                                            perhaps_print_variables,
+                                            ppt->error_message),
+                            ppt->error_message,
+                            ppt->error_message,
+                            perturbations_solve_free_ie(ppt,interval_number_of,interval_limit,interval_approx,interval_number,ppw));
+        }
+      } /* pieces */
+    }
 
+  }
+
+  /** - integral equations: free the IE workspace of this k */
+  if (ppw->ie_any_on == _TRUE_) {
+    if ((ppt->perturbations_verbose > 3) && (ppw->photon_ie_on == _TRUE_))
+      printf("photon_ie: k=%e recent-past pairs=%ld distant-past entries=%ld pc steps=%ld redo=%ld forced=%ld nodes=%d time=%e\n", k, ppw->ie.n_near_pairs, ppw->ie.n_far_entries,
+             ppw->ie.pc_steps, ppw->ie.pc_redo, ppw->ie.pc_forced, ppw->ie.N, perturbations_ie_wtime() - ppw->ie_wtime);
+    if ((ppt->perturbations_verbose > 3) && (ppw->ur_ie_on == _TRUE_))
+      printf("ur_ie: k=%e recent-past pairs=%ld distant-past entries=%ld pc steps=%ld redo=%ld forced=%ld nodes=%d time=%e\n", k, ppw->ur_ie.n_near_pairs, ppw->ur_ie.n_far_entries,
+             ppw->ur_ie.pc_steps, ppw->ur_ie.pc_redo, ppw->ur_ie.pc_forced, ppw->ur_ie.N, perturbations_ie_wtime() - ppw->ie_wtime);
+    if ((ppt->perturbations_verbose > 3) && (ppw->ncdm_ie_on == _TRUE_))
+      printf("ncdm_ie: k=%e nodes=%d bins=%d soe=%d evaluations=%ld cached=%ld soe_all=%ld direct=%ld restores=%ld ssa_bins=%d ssa_ev=%ld time=%e\n", k, ppw->nie.N, ppw->nie.nb, ppw->nie.P,
+             ppw->nie.n_prep, ppw->nie.n_cached, ppw->nie.n_soe_all, ppw->nie.n_direct, ppw->nie.n_restore,
+             ppw->nie.n_ssa, ppw->nie.n_ssa_ev, perturbations_ie_wtime() - ppw->ie_wtime);
+    class_call(perturbations_photon_ie_free(ppw), ppt->error_message, ppt->error_message);
   }
 
   /** - if perturbations were printed in a file, close the file */
@@ -3711,6 +3954,11 @@ int perturbations_prepare_k_output(struct background * pba,
       class_store_columntitle(ppt->scalar_titles, "delta_rho_fld", pba->has_fld);
       class_store_columntitle(ppt->scalar_titles, "rho_plus_p_theta_fld", pba->has_fld);
       class_store_columntitle(ppt->scalar_titles, "delta_p_fld", pba->has_fld);
+      /* synchronous gauge: metric derivatives (as CLASSIER) */
+      if (ppt->gauge == synchronous) {
+        class_store_columntitle(ppt->scalar_titles,"eta_prime",_TRUE_);
+        class_store_columntitle(ppt->scalar_titles,"h_prime",_TRUE_);
+      }
 
       ppt->number_of_scalar_titles =
         get_number_of_titles(ppt->scalar_titles);
@@ -4359,7 +4607,7 @@ int perturbations_vector_init(
       class_define_index(ppv->index_pt_delta_g,_TRUE_,index_pt,1); /* photon density */
       class_define_index(ppv->index_pt_theta_g,_TRUE_,index_pt,1); /* photon velocity */
 
-      if (ppw->approx[ppw->index_ap_tca] == (int)tca_off) {
+      if ((ppw->approx[ppw->index_ap_tca] == (int)tca_off) && (ppt->has_photon_ie == _FALSE_)) { /* with photon_ie, only delta_g, theta_g are evolved after TCA */
 
         class_define_index(ppv->index_pt_shear_g,_TRUE_,index_pt,1); /* photon shear */
         class_define_index(ppv->index_pt_l3_g,_TRUE_,index_pt,ppv->l_max_g-2); /* higher momenta */
@@ -4433,9 +4681,10 @@ int perturbations_vector_init(
 
       class_define_index(ppv->index_pt_delta_ur,_TRUE_,index_pt,1); /* density of ultra-relativistic neutrinos/relics */
       class_define_index(ppv->index_pt_theta_ur,_TRUE_,index_pt,1); /* velocity of ultra-relativistic neutrinos/relics */
-      class_define_index(ppv->index_pt_shear_ur,_TRUE_,index_pt,1); /* shear of ultra-relativistic neutrinos/relics */
+      /* ur_ie: shear_ur and l >= 3 come from the integral equation (no hierarchy variables) */
+      class_define_index(ppv->index_pt_shear_ur,(ppt->has_ur_ie == _FALSE_),index_pt,1); /* shear of ultra-relativistic neutrinos/relics */
 
-      if (ppw->approx[ppw->index_ap_ufa] == (int)ufa_off) {
+      if ((ppw->approx[ppw->index_ap_ufa] == (int)ufa_off) && (ppt->has_ur_ie == _FALSE_)) {
         ppv->l_max_ur = ppr->l_max_ur;
         class_define_index(ppv->index_pt_l3_ur,_TRUE_,index_pt,ppv->l_max_ur-2); /* additional momenta in Boltzmann hierarchy (beyond l=0,1,2,3) */
       }
@@ -4474,7 +4723,15 @@ int perturbations_vector_init(
                      ppt->error_message,
                      "ppr->l_max_ncdm=%d should be at least 4, i.e. we must integrate at least over first four momenta of non-cold dark matter perturbed phase-space distribution",n_ncdm);
           //Copy value from precision parameter:
-          ppv->l_max_ncdm[n_ncdm] = ppr->l_max_ncdm;
+          if (ppw->ncdm_ie_k == _TRUE_) {
+            ppv->l_max_ncdm[n_ncdm] = -1; /* ncdm_ie: no ncdm hierarchy */
+          }
+          else if ((ppt->has_ncdm_ie == _TRUE_) && _scalars_) {
+            ppv->l_max_ncdm[n_ncdm] = ppr->ncdm_ie_l_max_hier; /* ncdm_ie run, k <= ncdm_ie_k_hier: hierarchy */
+          }
+          else {
+            ppv->l_max_ncdm[n_ncdm] = ppr->l_max_ncdm;
+          }
           ppv->q_size_ncdm[n_ncdm] = pba->q_size_ncdm[n_ncdm];
         }
         else{
@@ -4690,7 +4947,7 @@ int perturbations_vector_init(
 
     if (ppw->approx[ppw->index_ap_rsa] == (int)rsa_off) {
 
-      if (ppw->approx[ppw->index_ap_tca] == (int)tca_off) {
+      if ((ppw->approx[ppw->index_ap_tca] == (int)tca_off) && (ppt->has_photon_ie == _FALSE_)) {
 
         /* we don't need temperature multipoles above l=2 (but they are
            defined only when rsa and tca are off) */
@@ -4719,7 +4976,7 @@ int perturbations_vector_init(
 
       if (ppw->approx[ppw->index_ap_rsa] == (int)rsa_off) {
 
-        if (ppw->approx[ppw->index_ap_ufa] == (int)ufa_off) {
+        if ((ppw->approx[ppw->index_ap_ufa] == (int)ufa_off) && (ppt->has_ur_ie == _FALSE_)) {
 
           /* we don't need ur multipoles above l=2 (but they are
              defined only when rsa and ufa are off) */
@@ -5099,6 +5356,7 @@ int perturbations_vector_init(
         ppv->y[ppv->index_pt_theta_g] =
           ppw->pv->y[ppw->pv->index_pt_theta_g];
 
+        if (ppt->has_photon_ie == _FALSE_) {
         /* tight-coupling approximation for shear_g (previously
            computed in perturbations_derivs: perturbations_derivs is always
            called at the end of generic_evolver, in order to update
@@ -5140,6 +5398,7 @@ int perturbations_vector_init(
           ppv->y[ppv->index_pt_E2] = -5.*_SQRT6_/8.*ppw->s_l[2]*ppv->y[ppv->index_pt_shear_g];
           break;
         }
+        } /* with photon_ie: shear_g and polarization come from the integral equations (no hierarchy variables) */
 
         if (pba->has_ur == _TRUE_) {
 
@@ -5149,10 +5408,11 @@ int perturbations_vector_init(
           ppv->y[ppv->index_pt_theta_ur] =
             ppw->pv->y[ppw->pv->index_pt_theta_ur];
 
-          ppv->y[ppv->index_pt_shear_ur] =
-            ppw->pv->y[ppw->pv->index_pt_shear_ur];
+          if (ppt->has_ur_ie == _FALSE_) /* ur_ie: shear_ur from the integral equation */
+            ppv->y[ppv->index_pt_shear_ur] =
+              ppw->pv->y[ppw->pv->index_pt_shear_ur];
 
-          if (ppw->approx[ppw->index_ap_ufa] == (int)ufa_off) {
+          if ((ppw->approx[ppw->index_ap_ufa] == (int)ufa_off) && (ppt->has_ur_ie == _FALSE_)) {
 
             ppv->y[ppv->index_pt_l3_ur] =
               ppw->pv->y[ppw->pv->index_pt_l3_ur];
@@ -5192,7 +5452,7 @@ int perturbations_vector_init(
           }
         }
 
-        if (pba->has_ncdm == _TRUE_) {
+        if (ppw->has_ncdm_psi_evolution == _TRUE_ /* (ncdm_ie: no ncdm in the vector) */) {
           index_pt = 0;
           for (n_ncdm = 0; n_ncdm < ppv->N_ncdm; n_ncdm++){
             for (index_q=0; index_q < ppv->q_size_ncdm[n_ncdm]; index_q++){
@@ -5262,7 +5522,7 @@ int perturbations_vector_init(
           }
         }
 
-        if (pba->has_ncdm == _TRUE_) {
+        if (ppw->has_ncdm_psi_evolution == _TRUE_ /* (ncdm_ie: no ncdm in the vector) */) {
           index_pt = 0;
           for (n_ncdm = 0; n_ncdm < ppv->N_ncdm; n_ncdm++){
             for (index_q=0; index_q < ppv->q_size_ncdm[n_ncdm]; index_q++){
@@ -5296,7 +5556,7 @@ int perturbations_vector_init(
               ppw->pv->y[ppw->pv->index_pt_theta_g];
           }
 
-          if ((ppw->approx[ppw->index_ap_tca] == (int)tca_off) && (ppw->approx[ppw->index_ap_rsa] == (int)rsa_off)) {
+          if ((ppw->approx[ppw->index_ap_tca] == (int)tca_off) && (ppw->approx[ppw->index_ap_rsa] == (int)rsa_off) && (ppt->has_photon_ie == _FALSE_)) {
 
             ppv->y[ppv->index_pt_shear_g] =
               ppw->pv->y[ppw->pv->index_pt_shear_g];
@@ -5349,8 +5609,9 @@ int perturbations_vector_init(
             ppv->y[ppv->index_pt_theta_ur] =
               ppw->pv->y[ppw->pv->index_pt_theta_ur];
 
-            ppv->y[ppv->index_pt_shear_ur] =
-              ppw->pv->y[ppw->pv->index_pt_shear_ur];
+            if (ppt->has_ur_ie == _FALSE_) /* ur_ie: shear_ur from the integral equation */
+              ppv->y[ppv->index_pt_shear_ur] =
+                ppw->pv->y[ppw->pv->index_pt_shear_ur];
           }
 
           if (pba->has_idr == _TRUE_){
@@ -5381,7 +5642,7 @@ int perturbations_vector_init(
             }
           }
 
-          if (pba->has_ncdm == _TRUE_) {
+          if (ppw->has_ncdm_psi_evolution == _TRUE_ /* (ncdm_ie: no ncdm in the vector) */) {
             index_pt = 0;
             for (n_ncdm = 0; n_ncdm < ppv->N_ncdm; n_ncdm++){
               for (index_q=0; index_q < ppv->q_size_ncdm[n_ncdm]; index_q++){
@@ -5414,7 +5675,7 @@ int perturbations_vector_init(
               ppw->pv->y[ppw->pv->index_pt_theta_g];
           }
 
-          if ((ppw->approx[ppw->index_ap_tca] == (int)tca_off) && (ppw->approx[ppw->index_ap_rsa] == (int)rsa_off)) {
+          if ((ppw->approx[ppw->index_ap_tca] == (int)tca_off) && (ppw->approx[ppw->index_ap_rsa] == (int)rsa_off) && (ppt->has_photon_ie == _FALSE_)) {
 
             ppv->y[ppv->index_pt_shear_g] =
               ppw->pv->y[ppw->pv->index_pt_shear_g];
@@ -5471,10 +5732,11 @@ int perturbations_vector_init(
               ppv->y[ppv->index_pt_theta_ur] =
                 ppw->pv->y[ppw->pv->index_pt_theta_ur];
 
-              ppv->y[ppv->index_pt_shear_ur] =
-                ppw->pv->y[ppw->pv->index_pt_shear_ur];
+              if (ppt->has_ur_ie == _FALSE_) /* ur_ie: shear_ur from the integral equation */
+                ppv->y[ppv->index_pt_shear_ur] =
+                  ppw->pv->y[ppw->pv->index_pt_shear_ur];
 
-              if (ppw->approx[ppw->index_ap_ufa] == (int)ufa_off) {
+              if ((ppw->approx[ppw->index_ap_ufa] == (int)ufa_off) && (ppt->has_ur_ie == _FALSE_)) {
 
                 ppv->y[ppv->index_pt_l3_ur] =
                   ppw->pv->y[ppw->pv->index_pt_l3_ur];
@@ -5487,7 +5749,7 @@ int perturbations_vector_init(
             }
           }
 
-          if (pba->has_ncdm == _TRUE_) {
+          if (ppw->has_ncdm_psi_evolution == _TRUE_ /* (ncdm_ie: no ncdm in the vector) */) {
             index_pt = 0;
             for (n_ncdm = 0; n_ncdm < ppv->N_ncdm; n_ncdm++){
               for (index_q=0; index_q < ppv->q_size_ncdm[n_ncdm]; index_q++){
@@ -5538,7 +5800,7 @@ int perturbations_vector_init(
               ppw->pv->y[ppw->pv->index_pt_theta_g];
           }
 
-          if ((ppw->approx[ppw->index_ap_tca] == (int)tca_off) && (ppw->approx[ppw->index_ap_rsa] == (int)rsa_off)) {
+          if ((ppw->approx[ppw->index_ap_tca] == (int)tca_off) && (ppw->approx[ppw->index_ap_rsa] == (int)rsa_off) && (ppt->has_photon_ie == _FALSE_)) {
 
             ppv->y[ppv->index_pt_shear_g] =
               ppw->pv->y[ppw->pv->index_pt_shear_g];
@@ -5594,10 +5856,11 @@ int perturbations_vector_init(
               ppv->y[ppv->index_pt_theta_ur] =
                 ppw->pv->y[ppw->pv->index_pt_theta_ur];
 
-              ppv->y[ppv->index_pt_shear_ur] =
-                ppw->pv->y[ppw->pv->index_pt_shear_ur];
+              if (ppt->has_ur_ie == _FALSE_) /* ur_ie: shear_ur from the integral equation */
+                ppv->y[ppv->index_pt_shear_ur] =
+                  ppw->pv->y[ppw->pv->index_pt_shear_ur];
 
-              if (ppw->approx[ppw->index_ap_ufa] == (int)ufa_off) {
+              if ((ppw->approx[ppw->index_ap_ufa] == (int)ufa_off) && (ppt->has_ur_ie == _FALSE_)) {
 
                 ppv->y[ppv->index_pt_l3_ur] =
                   ppw->pv->y[ppw->pv->index_pt_l3_ur];
@@ -5610,7 +5873,7 @@ int perturbations_vector_init(
             }
           }
 
-          if (pba->has_ncdm == _TRUE_) {
+          if (ppw->has_ncdm_psi_evolution == _TRUE_ /* (ncdm_ie: no ncdm in the vector) */) {
             index_pt = 0;
             for (n_ncdm = 0; n_ncdm < ppv->N_ncdm; n_ncdm++){
               for (index_q=0; index_q < ppv->q_size_ncdm[n_ncdm]; index_q++){
@@ -5647,7 +5910,7 @@ int perturbations_vector_init(
               ppw->pv->y[ppw->pv->index_pt_theta_g];
           }
 
-          if ((ppw->approx[ppw->index_ap_tca] == (int)tca_off) && (ppw->approx[ppw->index_ap_rsa] == (int)rsa_off)) {
+          if ((ppw->approx[ppw->index_ap_tca] == (int)tca_off) && (ppw->approx[ppw->index_ap_rsa] == (int)rsa_off) && (ppt->has_photon_ie == _FALSE_)) {
 
             ppv->y[ppv->index_pt_shear_g] =
               ppw->pv->y[ppw->pv->index_pt_shear_g];
@@ -5703,10 +5966,11 @@ int perturbations_vector_init(
               ppv->y[ppv->index_pt_theta_ur] =
                 ppw->pv->y[ppw->pv->index_pt_theta_ur];
 
-              ppv->y[ppv->index_pt_shear_ur] =
-                ppw->pv->y[ppw->pv->index_pt_shear_ur];
+              if (ppt->has_ur_ie == _FALSE_) /* ur_ie: shear_ur from the integral equation */
+                ppv->y[ppv->index_pt_shear_ur] =
+                  ppw->pv->y[ppw->pv->index_pt_shear_ur];
 
-              if (ppw->approx[ppw->index_ap_ufa] == (int)ufa_off) {
+              if ((ppw->approx[ppw->index_ap_ufa] == (int)ufa_off) && (ppt->has_ur_ie == _FALSE_)) {
 
                 ppv->y[ppv->index_pt_l3_ur] =
                   ppw->pv->y[ppw->pv->index_pt_l3_ur];
@@ -6607,9 +6871,24 @@ int perturbations_initial_conditions(struct precision * ppr,
 
       ppw->pv->y[ppw->pv->index_pt_theta_ur] = theta_ur;
 
-      ppw->pv->y[ppw->pv->index_pt_shear_ur] = shear_ur;
+      if (ppt->has_ur_ie == _FALSE_) {
 
-      ppw->pv->y[ppw->pv->index_pt_l3_ur] = l3_ur;
+        ppw->pv->y[ppw->pv->index_pt_shear_ur] = shear_ur;
+
+        ppw->pv->y[ppw->pv->index_pt_l3_ur] = l3_ur;
+
+      }
+      else {
+        /* ur_ie: initial multipoles for the free-streaming term of the
+           integral equation, F_0 = delta_ur, F_1 = 4 theta_ur/(3k) in the
+           gauge of the run (converted to the Newtonian gauge in
+           perturbations_ur_ie_start, with the alpha of the Einstein
+           equations), F_2 = 2 shear_ur, F_3 (gauge invariant) */
+        ppw->ur_ie_ini[0] = delta_ur;
+        ppw->ur_ie_ini[1] = 4./(3.*k)*theta_ur;
+        ppw->ur_ie_ini[2] = 2.*sqrt(s2_squared)*shear_ur; /* F_2 = 2 s_2 shear */
+        ppw->ur_ie_ini[3] = l3_ur;
+      }
 
     }
 
@@ -6626,7 +6905,14 @@ int perturbations_initial_conditions(struct precision * ppr,
       }
     }
 
-    if (pba->has_ncdm == _TRUE_) {
+    if (ppw->ncdm_ie_k == _TRUE_) {
+      /* ncdm_ie: Psi_l(tau_ini) are set from these in perturbations_ncdm_ie_start (gauge of the run) */
+      ppw->ncdm_ie_ini[0] = delta_ur;
+      ppw->ncdm_ie_ini[1] = theta_ur;
+      ppw->ncdm_ie_ini[2] = shear_ur;
+      ppw->ncdm_ie_ini[3] = l3_ur;
+    }
+    if (ppw->has_ncdm_psi_evolution == _TRUE_) {
       idx = ppw->pv->index_pt_psi0_ncdm1;
       for (n_ncdm=0; n_ncdm < pba->N_ncdm; n_ncdm++){
 
@@ -7554,7 +7840,6 @@ int perturbations_timescale(
   return _SUCCESS_;
 }
 
-
 /**
  * Compute metric perturbations (those not integrated over time) using Einstein equations
  *
@@ -7597,6 +7882,67 @@ int perturbations_einstein(
   a2 = a * a;
   a_prime_over_a = ppw->pvecback[pba->index_bg_H]*a;
   s2_squared = 1.-3.*pba->K/k2;
+
+  /** - photon_ie: after tight coupling, the photon shear sigma_g and the
+        scattering combination Pi = F_2+G_0+G_2 come from the integral
+        equations (interpolated between the already-solved IE nodes) */
+  if (_scalars_ && (ppt->has_photon_ie == _TRUE_) && (ppw->approx[ppw->index_ap_tca] == (int)tca_off)
+      && (ppw->g_ssa_on == _FALSE_)) {
+    class_test(ppw->photon_ie_on == _FALSE_,
+               ppt->error_message,
+               "photon_ie: tight coupling is off at tau=%e but the photon IE is not initialised", tau);
+    class_call(photon_ie_interpolate(&(ppw->ie), tau, &(ppw->ie_shear_g), &(ppw->ie_Pi), NULL, NULL, NULL, ppt->error_message),
+               ppt->error_message,
+               ppt->error_message);
+  }
+
+  /** - ur_ie: the massless-neutrino shear sigma_ur comes from its integral
+        equation at all times (interpolated between the solved IE nodes) */
+  if (_scalars_ && (ppt->has_ur_ie == _TRUE_) && (ppw->ur_ssa_on == _FALSE_)) {
+    double ur_Pi_dummy;
+    class_test(ppw->ur_ie_on == _FALSE_,
+               ppt->error_message,
+               "ur_ie: the ur IE is not initialised at tau=%e", tau);
+    class_call(photon_ie_interpolate(&(ppw->ur_ie), tau, &(ppw->ie_shear_ur), &ur_Pi_dummy, NULL, NULL, NULL, ppt->error_message),
+               ppt->error_message,
+               ppt->error_message);
+  }
+
+  /** - ur and photon SSA (after tau*): the SSA values depend on phi'(tau), psi(tau) through the local terms,
+        i.e. on the Einstein equations themselves (feedback ~ (aH/k)^2 Omega_r): the Einstein equations are
+        evaluated twice [SSA values -> stress-energy -> Einstein], the first time with phi', psi of the previous call */
+  {
+  int ssa_pass, ssa_npass = 1;
+  double ssa_F[3], ssag_F[7];
+  if (_scalars_ && (ppw->ur_ssa_on == _TRUE_)) {
+    class_call(photon_ie_ssa_eval_ur(&(ppw->ur_ie), tau, ssa_F), ppt->error_message, ppt->error_message);
+    ppw->ur_ssa_w = perturbations_ssa_window(ppr, k * (tau - ppw->ur_ssa_tau));
+    ssa_npass = 2;
+  }
+  if (_scalars_ && (ppw->g_ssa_on == _TRUE_)) {
+    if (ppw->g_qsa == _FALSE_) { /* QSA: no history */
+      double Kt = perturbations_photon_ie_K_at(ppt, tau, &(ppw->g_ssa_last));
+      class_call(photon_ie_ssa_eval_g(&(ppw->ie), tau, exp(-MAX(ppw->g_ssa_Ks - Kt, 0.)), ssag_F),
+                 ppt->error_message, ppt->error_message);
+    }
+    ppw->g_ssa_w = perturbations_ssa_window(ppr, k * (tau - ppw->g_ssa_tau));
+    ssa_npass = 2;
+  }
+  /* ncdm_ie: the newest-interval source of the ncdm IE depends on the metric at tau: history and weights once,
+     then npass local iterations [ncdm moments with the metric of the previous iteration -> Einstein equations]
+     (paper App. C) */
+  int npass = ssa_npass;
+  if (_scalars_ && (ppw->ncdm_ie_on == _TRUE_)) {
+    class_call(ncdm_ie_prepare(&(ppw->nie), tau, a, ppt->error_message), ppt->error_message, ppt->error_message);
+    npass = MAX(npass, ppr->ncdm_ie_npass);
+  }
+  for (ssa_pass = 0; ssa_pass < npass; ssa_pass++) {
+  if (ssa_npass > 1) {
+    if (ppw->ur_ssa_on == _TRUE_)
+      perturbations_ur_ssa_values(pba, ppt, ppw, k, ssa_F);
+    if (ppw->g_ssa_on == _TRUE_)
+      perturbations_photon_ssa_values(pba, pth, ppt, ppw, k, y, ssag_F);
+  }
 
   /** - sum up perturbations from all species */
   class_call(perturbations_total_stress_energy(ppr,pba,pth,ppt,index_md,k,y,ppw),
@@ -7753,7 +8099,36 @@ int perturbations_einstein(
       }
     }
   }
-
+  if (ssa_npass > 1) {
+    double ssa_dg, ssa_tb, ssa_php, ssa_psi;
+    class_call(perturbations_ie_newtonian_sources(pba, ppt, ppw, k, y, NULL, &ssa_dg, &ssa_tb, &ssa_php, &ssa_psi),
+               ppt->error_message, ppt->error_message);
+    ppw->ur_ssa_phip = ssa_php; ppw->ur_ssa_psi = ssa_psi;
+    ppw->g_ssa_phip = ssa_php; ppw->g_ssa_psi = ssa_psi;
+    if (ppt->gauge == synchronous) {
+      ppw->ur_ssa_alpha = ppw->pvecmetric[ppw->index_mt_alpha];
+      ppw->g_ssa_alpha = ppw->pvecmetric[ppw->index_mt_alpha];
+    }
+  }
+  if (_scalars_ && (ppw->ncdm_ie_on == _TRUE_)) {
+    if (ppt->gauge == synchronous) {
+      ppw->ncdm_ie_m1 = ppw->pvecmetric[ppw->index_mt_eta_prime];
+      ppw->ncdm_ie_m2 = ppw->pvecmetric[ppw->index_mt_h_prime];
+    }
+    else {
+      ppw->ncdm_ie_m1 = ppw->pvecmetric[ppw->index_mt_phi_prime];
+      ppw->ncdm_ie_m2 = ppw->pvecmetric[ppw->index_mt_psi];
+    }
+    if (ppw->nie.n_ssa > 0) {
+      /* ncdm SSA: Newtonian phi', psi (and alpha) of this iteration for the next one */
+      double dg_, tb_;
+      class_call(perturbations_ie_newtonian_sources(pba, ppt, ppw, k, y, NULL, &dg_, &tb_, &(ppw->ncdm_ssa_phip), &(ppw->ncdm_ssa_psi)),
+                 ppt->error_message, ppt->error_message);
+      ppw->ncdm_ssa_alpha = (ppt->gauge == synchronous) ? ppw->pvecmetric[ppw->index_mt_alpha] : 0.;
+    }
+  }
+  } /* evaluations of the Einstein equations */
+  }
   /** - for vector modes */
 
   if (_vectors_) {
@@ -7866,7 +8241,14 @@ int perturbations_total_stress_energy(
 
         delta_g = y[ppw->pv->index_pt_delta_g];
         theta_g = y[ppw->pv->index_pt_theta_g];
-        shear_g = y[ppw->pv->index_pt_shear_g];
+        if (ppw->g_ssa_on == _TRUE_) { /* photon small-scale approximation (set in perturbations_einstein) */
+          delta_g = ppw->g_ssa_delta;
+          theta_g = ppw->g_ssa_theta;
+        }
+        if (ppt->has_photon_ie == _TRUE_)
+          shear_g = ppw->ie_shear_g; /* from the photon integral equations */
+        else
+          shear_g = y[ppw->pv->index_pt_shear_g];
 
       }
       else {
@@ -7916,7 +8298,14 @@ int perturbations_total_stress_energy(
 
         delta_ur = y[ppw->pv->index_pt_delta_ur];
         theta_ur = y[ppw->pv->index_pt_theta_ur];
-        shear_ur = y[ppw->pv->index_pt_shear_ur];
+        if (ppt->has_ur_ie == _TRUE_)
+          shear_ur = ppw->ie_shear_ur; /* from the ur integral equation (set in perturbations_einstein) */
+        else
+          shear_ur = y[ppw->pv->index_pt_shear_ur];
+        if (ppw->ur_ssa_on == _TRUE_) { /* small-scale approximation (set in perturbations_einstein) */
+          delta_ur = ppw->ur_ssa_delta;
+          theta_ur = ppw->ur_ssa_theta;
+        }
 
       }
 
@@ -8123,6 +8512,39 @@ int perturbations_total_stress_energy(
           delta_p_ncdm = 0.0;
           factor = pba->factor_ncdm[n_ncdm]/pow(a,4);
 
+          if (ppw->ncdm_ie_on == _TRUE_) {
+            /* ncdm_ie: Psi_0..2 of every bin from the integral equations, with the metric of the current
+               local iteration (ncdm_ie_prepare was called in perturbations_einstein for this tau) */
+            double * Snc = ppw->ncdm_ie_Slast;
+            if (n_ncdm == 0) {
+              int ib = 0, nn;
+              ncdm_ie_moments(&(ppw->nie), ppw->ncdm_ie_m1, ppw->ncdm_ie_m2, ppw->ncdm_ie_Psi);
+              if (ppw->nie.n_ssa > 0)
+                ncdm_ie_ssa_add(&(ppw->nie), ppw->pvecback[pba->index_bg_a],
+                                ppw->pvecback[pba->index_bg_a] * ppw->pvecback[pba->index_bg_H],
+                                ppw->ncdm_ssa_phip, ppw->ncdm_ssa_psi, ppw->ncdm_ssa_alpha, ppw->ncdm_ie_Psi);
+              for (nn = 0; nn < pba->N_ncdm; nn++) {
+                double * s4 = &(Snc[4 * nn]);
+                s4[0] = s4[1] = s4[2] = s4[3] = 0.;
+                for (index_q=0; index_q < pba->q_size_ncdm[nn]; index_q ++) {
+                  double * Psi = &(ppw->ncdm_ie_Psi[3 * ib]);
+                  q = pba->q_ncdm[nn][index_q];
+                  q2 = q*q;
+                  epsilon = sqrt(q2+pba->M_ncdm[nn]*pba->M_ncdm[nn]*a2);
+                  s4[0] += q2*epsilon*pba->w_ncdm[nn][index_q]*Psi[0];
+                  s4[1] += q2*q*pba->w_ncdm[nn][index_q]*Psi[1];
+                  s4[2] += q2*q2/epsilon*pba->w_ncdm[nn][index_q]*Psi[2];
+                  s4[3] += q2*q2/epsilon*pba->w_ncdm[nn][index_q]*Psi[0];
+                  ib++;
+                }
+              }
+            }
+            rho_delta_ncdm += Snc[4 * n_ncdm];
+            rho_plus_p_theta_ncdm += Snc[4 * n_ncdm + 1];
+            rho_plus_p_shear_ncdm += Snc[4 * n_ncdm + 2];
+            delta_p_ncdm += Snc[4 * n_ncdm + 3];
+          }
+          else
           for (index_q=0; index_q < ppw->pv->q_size_ncdm[n_ncdm]; index_q ++) {
 
             q = pba->q_ncdm[n_ncdm][index_q];
@@ -8143,7 +8565,8 @@ int perturbations_total_stress_energy(
           rho_plus_p_shear_ncdm *= 2.0/3.0*factor;
           delta_p_ncdm *= factor/3.;
 
-          if ((ppt->has_source_delta_ncdm == _TRUE_) || (ppt->has_source_theta_ncdm == _TRUE_) || (ppt->has_source_delta_m == _TRUE_)) {
+          if ((ppt->has_source_delta_ncdm == _TRUE_) || (ppt->has_source_theta_ncdm == _TRUE_) || (ppt->has_source_delta_m == _TRUE_)
+              || (ppw->ncdm_ie_on == _TRUE_)) {
             ppw->delta_ncdm[n_ncdm] = rho_delta_ncdm/ppw->pvecback[pba->index_bg_rho_ncdm1+n_ncdm];
             ppw->theta_ncdm[n_ncdm] = rho_plus_p_theta_ncdm/
               (ppw->pvecback[pba->index_bg_rho_ncdm1+n_ncdm]+ppw->pvecback[pba->index_bg_p_ncdm1+n_ncdm]);
@@ -8732,12 +9155,14 @@ int perturbations_sources(
     }
     else {
 
-      delta_g = y[ppw->pv->index_pt_delta_g];
+      delta_g = (ppw->g_ssa_on == _TRUE_) ? ppw->g_ssa_delta_f : y[ppw->pv->index_pt_delta_g];
       if (ppw->approx[ppw->index_ap_tca] == (int)tca_on)
 	/* P^(0) during tca */
 	/* valid in both hierarchies: obtains from (5/2 + 1/2 + 2)*s_2*shear_g/8 (optimal),
            or (5/2 + sqrt(6)*5*sqrt(6)/8)*s_2*shear_g/10 (tam) */
         P = 5.* ppw->s_l[2] * ppw->tca_shear_g/8.; /* (2.5+0.5+2)shear_g/8 */
+      else if (ppt->has_photon_ie == _TRUE_)
+        P = ppw->ie_Pi/8.; /* Pi = F_2+G_0+G_2 from the photon integral equations (set in perturbations_einstein) */
       else {
         switch (ppt->hierarchy) {
         case optimal:
@@ -9073,7 +9498,7 @@ int perturbations_sources(
     /* delta_ur */
     if (ppt->has_source_delta_ur == _TRUE_) {
       if (ppw->approx[ppw->index_ap_rsa]==(int)rsa_off)
-        _set_source_(ppt->index_tp_delta_ur) = y[ppw->pv->index_pt_delta_ur]
+        _set_source_(ppt->index_tp_delta_ur) = ((ppw->ur_ssa_on == _TRUE_) ? ppw->ur_ssa_delta_f : y[ppw->pv->index_pt_delta_ur])
           + 4.*a_prime_over_a*theta_over_k2; // N-body gauge correction
       else
         _set_source_(ppt->index_tp_delta_ur) = ppw->rsa_delta_ur
@@ -9124,7 +9549,7 @@ int perturbations_sources(
     /* theta_g */
     if (ppt->has_source_theta_g == _TRUE_) {
       if (ppw->approx[ppw->index_ap_rsa]==(int)rsa_off)
-        _set_source_(ppt->index_tp_theta_g) = y[ppw->pv->index_pt_theta_g]
+        _set_source_(ppt->index_tp_theta_g) = ((ppw->g_ssa_on == _TRUE_) ? ppw->g_ssa_theta_f : y[ppw->pv->index_pt_theta_g])
           + theta_shift; // N-body gauge correction
       else
         _set_source_(ppt->index_tp_theta_g) = ppw->rsa_theta_g
@@ -9186,7 +9611,7 @@ int perturbations_sources(
     /* theta_ur */
     if (ppt->has_source_theta_ur == _TRUE_) {
       if (ppw->approx[ppw->index_ap_rsa]==(int)rsa_off)
-        _set_source_(ppt->index_tp_theta_ur) = y[ppw->pv->index_pt_theta_ur]
+        _set_source_(ppt->index_tp_theta_ur) = ((ppw->ur_ssa_on == _TRUE_) ? ppw->ur_ssa_theta_f : y[ppw->pv->index_pt_theta_ur])
           + theta_shift; // N-body gauge correction
       else
         _set_source_(ppt->index_tp_theta_ur) = ppw->rsa_theta_ur
@@ -9467,6 +9892,7 @@ int perturbations_print_variables(double tau,
 
   double delta_g,theta_g,shear_g,l0_g=0.,l4_g,pol0_g,pol1_g,pol2_g,pol4_g;
   double l1_g=0., l2_g=0., E2=0., B2=0., l1_ur=0., l3_ur=0., l3_g=0.;
+  double ie_Pi_out = 0.;
   double delta_b,theta_b;
   double delta_cdm=0.,theta_cdm=0.;
   double delta_idm=0., theta_idm=0.;
@@ -9570,6 +9996,10 @@ int perturbations_print_variables(double tau,
     if (ppw->approx[ppw->index_ap_rsa]==(int)rsa_off) {
       delta_g = y[ppw->pv->index_pt_delta_g];
       theta_g = y[ppw->pv->index_pt_theta_g];
+      if (ppw->g_ssa_on == _TRUE_) { /* photon SSA (perturbations_einstein was called above): full values */
+        delta_g = ppw->g_ssa_delta_f;
+        theta_g = ppw->g_ssa_theta_f;
+      }
     }
     else {
       delta_g = ppw->rsa_delta_g;
@@ -9597,6 +10027,23 @@ int perturbations_print_variables(double tau,
         case tam:
           E2 = -5.*_SQRT6_/8.*ppw->s_l[2]*ppw->tca_shear_g;
           break;
+        }
+      }
+      else if ((ppt->has_photon_ie == _TRUE_) && (ppw->g_ssa_on == _TRUE_)) {
+        shear_g = ppw->g_ssa_shear_f;
+        pol0_g = ppw->g_ssa_G[0]; pol1_g = ppw->g_ssa_G[1]; pol2_g = ppw->g_ssa_G[2];
+      }
+      else if (ppt->has_photon_ie == _TRUE_) {
+        /* photon_ie: shear and polarization moments from the integral equations */
+        class_call(photon_ie_interpolate(&(ppw->ie), tau, &shear_g, &ie_Pi_out,
+                                         (ppw->ie.do_G == _TRUE_) ? &pol0_g : NULL,
+                                         (ppw->ie.do_G == _TRUE_) ? &pol1_g : NULL,
+                                         (ppw->ie.do_G == _TRUE_) ? &pol2_g : NULL,
+                                         ppt->error_message),
+                   ppt->error_message,
+                   ppt->error_message);
+        if (ppw->ie.do_G == _FALSE_) {
+          pol0_g = 0.; pol1_g = 0.; pol2_g = 0.;
         }
       }
       else {
@@ -9641,7 +10088,19 @@ int perturbations_print_variables(double tau,
       if (ppw->approx[ppw->index_ap_rsa]==(int)rsa_off) {
         delta_ur = y[ppw->pv->index_pt_delta_ur];
         theta_ur = y[ppw->pv->index_pt_theta_ur];
-        shear_ur = y[ppw->pv->index_pt_shear_ur];
+        if (ppw->ur_ssa_on == _TRUE_) { /* small-scale approximation (perturbations_einstein was called above) */
+          delta_ur = ppw->ur_ssa_delta_f;
+          theta_ur = ppw->ur_ssa_theta_f;
+          shear_ur = ppw->ur_ssa_shear_f;
+        }
+        else if (ppt->has_ur_ie == _TRUE_) {
+          double ur_Pi_dummy;
+          class_call(photon_ie_interpolate(&(ppw->ur_ie), tau, &shear_ur, &ur_Pi_dummy, NULL, NULL, NULL, ppt->error_message),
+                     ppt->error_message,
+                     ppt->error_message);
+        }
+        else
+          shear_ur = y[ppw->pv->index_pt_shear_ur];
       }
       else {
         delta_ur = ppw->rsa_delta_ur;
@@ -9737,6 +10196,15 @@ int perturbations_print_variables(double tau,
           delta_p_ncdm = 0.0;
           factor = pba->factor_ncdm[n_ncdm]/pow(a,4);
 
+          if (ppw->ncdm_ie_on == _TRUE_) {
+            /* ncdm_ie: bin sums of the last Einstein evaluation (no ncdm in the vector) */
+            double * Snc = ppw->ncdm_ie_Slast;
+            rho_delta_ncdm = Snc[4*n_ncdm];
+            rho_plus_p_theta_ncdm = Snc[4*n_ncdm+1];
+            rho_plus_p_shear_ncdm = Snc[4*n_ncdm+2];
+            delta_p_ncdm = Snc[4*n_ncdm+3];
+          }
+          else
           for (index_q=0; index_q < ppw->pv->q_size_ncdm[n_ncdm]; index_q ++) {
 
             q = pba->q_ncdm[n_ncdm][index_q];
@@ -9959,6 +10427,10 @@ int perturbations_print_variables(double tau,
     class_store_double(dataptr, ppw->delta_rho_fld, pba->has_fld, storeidx);
     class_store_double(dataptr, ppw->rho_plus_p_theta_fld, pba->has_fld, storeidx);
     class_store_double(dataptr, ppw->delta_p_fld, pba->has_fld, storeidx);
+    if (ppt->gauge == synchronous) {
+      class_store_double(dataptr, pvecmetric[ppw->index_mt_eta_prime], _TRUE_, storeidx);
+      class_store_double(dataptr, pvecmetric[ppw->index_mt_h_prime], _TRUE_, storeidx);
+    }
     //fprintf(ppw->perturbations_output_file,"\n");
 
   }
@@ -10674,6 +11146,10 @@ int perturbations_derivs(double tau,
       delta_g = ppw->rsa_delta_g;
       theta_g = ppw->rsa_theta_g;
     }
+    if (ppw->g_ssa_on == _TRUE_) { /* photon SSA: algebraic delta_g, theta_g (set in perturbations_einstein) */
+      delta_g = ppw->g_ssa_delta;
+      theta_g = ppw->g_ssa_theta;
+    }
 
     if (pba->has_idr == _TRUE_){
       if (ppw->approx[ppw->index_ap_rsa_idr] == (int)rsa_idr_on){
@@ -10789,8 +11265,22 @@ int perturbations_derivs(double tau,
 
     if (ppw->approx[ppw->index_ap_rsa] == (int)rsa_off) {
 
+      /** - ----> photon_ie, tight coupling off: only theta_g is evolved here
+                     (delta_g above); shear_g comes from the integral equations */
+      if ((ppw->approx[ppw->index_ap_tca] == (int)tca_off) && (ppt->has_photon_ie == _TRUE_)) {
+
+        dy[pv->index_pt_theta_g] =
+          k2*(delta_g/4.-s2_squared*ppw->ie_shear_g)
+          + metric_euler
+          + pvecthermo[pth->index_th_dkappa]*(theta_b-theta_g);
+        if (ppw->g_ssa_on == _TRUE_) { /* SSA: the ODE variables are held constant and not used */
+          dy[pv->index_pt_delta_g] = 0.;
+          dy[pv->index_pt_theta_g] = 0.;
+        }
+
+      }
       /** - ----> if photon tight-coupling is off */
-      if (ppw->approx[ppw->index_ap_tca] == (int)tca_off) {
+      else if (ppw->approx[ppw->index_ap_tca] == (int)tca_off) {
 
         /** - -----> define \f$ \Pi = G_{\gamma 0} + G_{\gamma 2} + F_{\gamma 2} \f$ */
         /** also noted P^(0) in TAM hierarchy */
@@ -11217,11 +11707,18 @@ int perturbations_derivs(double tau,
         /** - -----> ur velocity */
         dy[pv->index_pt_theta_ur] =
           // standard term with extra coefficient (3 ceff2_ur), normally equal to one
-          k2*(ppt->three_ceff2_ur*y[pv->index_pt_delta_ur]/4.-s2_squared*y[pv->index_pt_shear_ur]) + metric_euler
+          k2*(ppt->three_ceff2_ur*y[pv->index_pt_delta_ur]/4.-s2_squared*((ppt->has_ur_ie == _TRUE_) ? ppw->ie_shear_ur : y[pv->index_pt_shear_ur])) + metric_euler
           // non-standard term, non-zero if ceff2_ur not 1/3
           -(1.-ppt->three_ceff2_ur)*a_prime_over_a*y[pv->index_pt_theta_ur];
 
-        if (ppw->approx[ppw->index_ap_ufa] == (int)ufa_off) {
+        /* ur_ie: no shear_ur or higher multipoles to evolve */
+        if (ppt->has_ur_ie == _TRUE_) {
+          if (ppw->ur_ssa_on == _TRUE_) { /* SSA: delta_ur, theta_ur are algebraic; the ODE variables are held constant and not used */
+            dy[pv->index_pt_delta_ur] = 0.;
+            dy[pv->index_pt_theta_ur] = 0.;
+          }
+        }
+        else if (ppw->approx[ppw->index_ap_ufa] == (int)ufa_off) {
 
           /** - -----> exact ur shear */
           dy[pv->index_pt_shear_ur] =
@@ -11285,7 +11782,7 @@ int perturbations_derivs(double tau,
 
     /** - ---> non-cold dark matter (ncdm): massive neutrinos, WDM, etc. */
     //TBC: curvature in all ncdm
-    if (pba->has_ncdm == _TRUE_) {
+    if (ppw->has_ncdm_psi_evolution == _TRUE_) { /* ncdm_ie: no ncdm in the vector */
 
       idx = pv->index_pt_psi0_ncdm1;
 
@@ -12683,4 +13180,1242 @@ int perturbations_rsa_idr_delta_and_theta(
 
   return _SUCCESS_;
 
+}
+/* ===================================================================== */
+/*  Photon integral equations (photon_ie = yes)                          */
+/* ===================================================================== */
+/* In the comments of this block a prime on kappa, phi, psi, eta, h, theta_b, alpha is d/dtau (the paper's overdot;
+   kappa' is the opacity), a prime on j_l and on the kernels d/dx, as in include/photon_ie.h. */
+
+/**
+ * Tabulate K(tau) = int_tau^tau0 kappa' dtau' (optical depth from tau to today, the paper's kappa(tau))
+ * on the thermodynamics sampling, integrating kappa' with cubic Hermite
+ * interpolation (kappa'' is tabulated). exp_m_kappa cannot be used because it
+ * underflows deep in tight coupling.
+ */
+int perturbations_photon_ie_K_table(struct thermodynamics * pth,
+                                    struct perturbations * ppt) {
+  int n = pth->tt_size, j, iz;
+  double h, f0, f1, d0, d1;
+  ppt->photon_ie_K_size = n;
+  class_alloc(ppt->photon_ie_K_tau, n * sizeof(double), ppt->error_message);
+  class_alloc(ppt->photon_ie_K, n * sizeof(double), ppt->error_message);
+  class_alloc(ppt->photon_ie_K_dkappa, n * sizeof(double), ppt->error_message);
+  /* increasing tau <-> decreasing z: j = n-1-iz */
+  for (iz = 0; iz < n; iz++) {
+    j = n - 1 - iz;
+    ppt->photon_ie_K_tau[j] = pth->tau_table[iz];
+    ppt->photon_ie_K_dkappa[j] = pth->thermodynamics_table[iz * pth->th_size + pth->index_th_dkappa];
+  }
+  ppt->photon_ie_K[n - 1] = 0.;
+  for (j = n - 2; j >= 0; j--) {
+    iz = n - 1 - j;
+    h = ppt->photon_ie_K_tau[j + 1] - ppt->photon_ie_K_tau[j];
+    class_test(h <= 0., ppt->error_message, "thermodynamics tau table not monotonic");
+    f0 = ppt->photon_ie_K_dkappa[j];
+    f1 = ppt->photon_ie_K_dkappa[j + 1];
+    d0 = pth->thermodynamics_table[iz * pth->th_size + pth->index_th_ddkappa];
+    d1 = pth->thermodynamics_table[(iz - 1) * pth->th_size + pth->index_th_ddkappa];
+    ppt->photon_ie_K[j] = ppt->photon_ie_K[j + 1] + 0.5 * h * (f0 + f1) + h * h / 12. * (d0 - d1);
+  }
+  return _SUCCESS_;
+}
+
+/** K(tau) by cubic Hermite interpolation (K' = -kappa'); *last is a closeby index */
+static double perturbations_photon_ie_K_at(struct perturbations * ppt, double tau, int * last) {
+  int n = ppt->photon_ie_K_size, j, lo, hi, mid;
+  double * t = ppt->photon_ie_K_tau, h, s, h00, h10, h01, h11;
+  if (tau <= t[0]) return ppt->photon_ie_K[0] + (t[0] - tau) * ppt->photon_ie_K_dkappa[0];
+  if (tau >= t[n - 1]) return 0.;
+  j = *last;
+  if (!(j >= 0 && j <= n - 2 && t[j] <= tau && t[j + 1] >= tau)) {
+    lo = 0; hi = n - 1;
+    while (hi - lo > 1) { mid = (lo + hi) / 2; if (t[mid] > tau) hi = mid; else lo = mid; }
+    j = lo;
+  }
+  *last = j;
+  h = t[j + 1] - t[j];
+  s = (tau - t[j]) / h;
+  h00 = (1. + 2. * s) * (1. - s) * (1. - s);
+  h10 = s * (1. - s) * (1. - s);
+  h01 = s * s * (3. - 2. * s);
+  h11 = s * s * (s - 1.);
+  return h00 * ppt->photon_ie_K[j] + h10 * h * (-ppt->photon_ie_K_dkappa[j])
+    + h01 * ppt->photon_ie_K[j + 1] + h11 * h * (-ppt->photon_ie_K_dkappa[j + 1]);
+}
+
+/* K(tau) and kappa'(tau) = -dK/dtau from the same cubic Hermite table (kw3 weights) */
+struct perturbations_photon_ie_Kpar { struct perturbations * ppt; int last; };
+static double perturbations_photon_ie_Kfun(void * param, double tau, double * dkappa) {
+  struct perturbations_photon_ie_Kpar * kp = (struct perturbations_photon_ie_Kpar *)param;
+  struct perturbations * ppt = kp->ppt;
+  int n = ppt->photon_ie_K_size, j, lo, hi, mid;
+  double * t = ppt->photon_ie_K_tau, h, s;
+  if (tau <= t[0]) { *dkappa = ppt->photon_ie_K_dkappa[0]; return ppt->photon_ie_K[0] + (t[0] - tau) * ppt->photon_ie_K_dkappa[0]; }
+  if (tau >= t[n - 1]) { *dkappa = 0.; return 0.; }
+  j = kp->last;
+  if (!(j >= 0 && j <= n - 2 && t[j] <= tau && t[j + 1] >= tau)) {
+    lo = 0; hi = n - 1;
+    while (hi - lo > 1) { mid = (lo + hi) / 2; if (t[mid] > tau) hi = mid; else lo = mid; }
+    j = lo;
+  }
+  kp->last = j;
+  h = t[j + 1] - t[j];
+  s = (tau - t[j]) / h;
+  *dkappa = -((6. * s * s - 6. * s) * ppt->photon_ie_K[j] / h + (3. * s * s - 4. * s + 1.) * (-ppt->photon_ie_K_dkappa[j])
+              + (6. * s - 6. * s * s) * ppt->photon_ie_K[j + 1] / h + (3. * s * s - 2. * s) * (-ppt->photon_ie_K_dkappa[j + 1]));
+  return perturbations_photon_ie_K_at(ppt, tau, &(kp->last));
+}
+
+/** K = 0 (collisionless instance, kw3 weights) */
+static double perturbations_photon_ie_Kzero(void * param, double tau, double * dkappa) {
+  *dkappa = 0.;
+  return 0.;
+}
+
+/* scale factor at tau for the ncdm IE (chi_q = Int q/eps dtau at the nodes) */
+struct perturbations_ncdm_ie_apar { struct background * pba; double * pvecback; int last; };
+static double perturbations_ncdm_ie_afun(void * param, double tau) {
+  struct perturbations_ncdm_ie_apar * ap = (struct perturbations_ncdm_ie_apar *)param;
+  background_at_tau(ap->pba, tau, short_info, inter_closeby, &(ap->last), ap->pvecback);
+  return ap->pvecback[ap->pba->index_bg_a];
+}
+
+/**
+ * Set up the integral equations for one wavenumber (scalars).
+ *
+ * Photon IE (has_photon_ie): node grid from tau_A (Delta kappa =
+ * photon_ie_dkappa_start before the end of TCA; the photon tau_ini of the paper, Sec. II A,
+ * while tau_ini here is the CLASS initial time, the tau_ini of the neutrino IEs) to the last source time,
+ * optical depth at the nodes, sum-of-exponentials data (distant past). Node spacing
+ * h(tau) = min(c_k/k, c_t(tau) tau), c_t = photon_ie_c_t before
+ * photon_ie_tau_late_over_tau_rec * tau_rec and photon_ie_c_t_late after.
+ *
+ * ur IE (has_ur_ie): node grid from tau_ini with h = min(ur_ie_c_k/k,
+ * ur_ie_c_t tau) (smooth: no jumps in the spacing), continued past the last
+ * source time so that the last interval is not cut short; K = 0. The initial
+ * multipoles are set after the initial conditions (perturbations_ur_ie_start).
+ *
+ * ncdm IE (ncdm_ie_k, k > ncdm_ie_k_hier): node grid from tau_ini with
+ * h = ncdm_ie_c_t tau (ncdm_ie_c_t_late tau after k tau = ncdm_ie_ktau_late),
+ * the last node at tau_end; all momentum bins of all species; the SSA switch
+ * node of each bin.
+ *
+ * The photon grid ends at the QSA or photon SSA switch, the ur grid at the ur
+ * SSA switch, when these apply.
+ *
+ * Merged sampling handed to the evolver: source times, photon nodes, ur nodes
+ * 1.. and ncdm nodes 1.. (node 0 = tau_ini is handled by
+ * perturbations_ur_ie_start and perturbations_ncdm_ie_start);
+ * quasi-coincident points are merged and the nodes moved onto them.
+ */
+int perturbations_photon_ie_setup(struct precision * ppr,
+                                  struct background * pba,
+                                  struct thermodynamics * pth,
+                                  struct perturbations * ppt,
+                                  double k,
+                                  struct perturbations_workspace * ppw,
+                                  int interval_number,
+                                  double * interval_limit,
+                                  int ** interval_approx,
+                                  double * tau_sampling,
+                                  int tau_size) {
+
+  int i, j, n, idx_s = -1, N = 0, Nmax, Nu = 0, last = 0, is, in, iu, im, src_here;
+  double tau_s = 0., tau_ini, tau_end, tau_A = 0., Ks, lo, hi, mid, t, h, c_t, tau_late, xmax, tm, c_t_early;
+  double * nodes = NULL, * Kn = NULL, * nodes_u = NULL, * Ku = NULL, * nodes_n = NULL;
+  int Nn = 0, inn;
+  double tau_u_end = 0.;
+  int ssa_here = _FALSE_, g_ssa_here = _FALSE_;
+
+  ppw->photon_ie_on = _FALSE_;
+  ppw->ur_ie_on = _FALSE_;
+  ppw->ncdm_ie_on = _FALSE_;
+  ppw->ie_any_on = _FALSE_;
+  ppw->ur_ssa_tau = -1.;
+  ppw->ur_ssa_on = _FALSE_;
+  ppw->g_ssa_tau = -1.;
+  ppw->g_qsa = _FALSE_;
+  ppw->g_ssa_on = _FALSE_;
+  ppw->g_ssa_last = 0;
+  ppw->ie_dy_size = 0;
+  ppw->ie_dy = NULL;
+
+  tau_ini = interval_limit[0];
+  tau_end = tau_sampling[tau_size - 1];
+
+  /** - photon nodes */
+  if (ppt->has_photon_ie == _TRUE_) {
+    for (i = 0; i < interval_number; i++) {
+      if (interval_approx[i][ppw->index_ap_tca] == (int)tca_off) {
+        idx_s = i;
+        break;
+      }
+    }
+  }
+  /* (idx_s < 0: tight coupling never ends within the integration range:
+     photons are fully described by the TCA, no photon IE for this k) */
+  if (idx_s >= 0) {
+
+    tau_s = interval_limit[idx_s];
+    ppw->ie_tau_s = tau_s;
+
+    class_test(tau_end <= tau_s, ppt->error_message,
+               "photon_ie: last sampling time %e before end of TCA %e", tau_end, tau_s);
+
+    /* start of the IE nodes (the paper's photon tau_ini): K(tau_A) = K(tau_s) + dkappa_start */
+    Ks = perturbations_photon_ie_K_at(ppt, tau_s, &last);
+    lo = tau_ini * (1. + 1.e-4);
+    if (perturbations_photon_ie_K_at(ppt, lo, &last) - Ks <= ppr->photon_ie_dkappa_start) {
+      tau_A = lo;
+    }
+    else {
+      hi = tau_s;
+      while ((hi - lo) / lo > 1.e-8) {
+        mid = 0.5 * (lo + hi);
+        if (perturbations_photon_ie_K_at(ppt, mid, &last) - Ks > ppr->photon_ie_dkappa_start)
+          lo = mid;
+        else
+          hi = mid;
+      }
+      tau_A = lo;
+    }
+    class_test(tau_A >= tau_s, ppt->error_message, "photon_ie: start of IE nodes after end of TCA");
+
+    tau_late = ppr->photon_ie_tau_late_over_tau_rec * pth->tau_rec;
+    Nmax = 1024;
+    class_alloc(nodes, Nmax * sizeof(double), ppt->error_message);
+    t = tau_A;
+    nodes[N++] = t;
+    c_t_early = ppr->photon_ie_c_t * ((k < ppr->photon_ie_k_lowk) ? ppr->photon_ie_c_t_lowk_factor : 1.);
+    while (t < tau_end) {
+      /* ln c_t linear in ln tau over [tau_late, ramp * tau_late]: no jump in the spacing (a jump
+         h1 -> h2 costs ~ (h1^2 - h2^2) k^2 psi through the trapezoid error of the metric term) */
+      if (t <= tau_late)
+        c_t = c_t_early;
+      else if (t >= ppr->photon_ie_c_t_ramp * tau_late)
+        c_t = ppr->photon_ie_c_t_late;
+      else
+        c_t = c_t_early * pow(ppr->photon_ie_c_t_late / c_t_early,
+                              log(t / tau_late) / log(ppr->photon_ie_c_t_ramp));
+      h = MIN(ppr->photon_ie_c_k / k, c_t * t);
+      /* one node at or beyond tau_end (solvable from the earlier nodes; sigma(tau_end) by interpolation) */
+      t += h;
+      if (N == Nmax) {
+        Nmax *= 2;
+        class_realloc(nodes, Nmax * sizeof(double), ppt->error_message);
+      }
+      nodes[N++] = t;
+    }
+
+    /* avoid nodes (quasi-)coinciding with approximation switching times */
+    for (j = 1; j < interval_number; j++) {
+      for (n = 1; n < N - 1; n++) {
+        if (fabs(nodes[n] - interval_limit[j]) < 1.e-8 * interval_limit[j])
+          nodes[n] = interval_limit[j] + 0.01 * (nodes[n + 1] - interval_limit[j]);
+      }
+    }
+
+    /* photon quasi-steady-state approximation (k > photon_ie_qsa_k_min): the grid ends at the first node after the
+       end of tight coupling where the damping factor of the free acoustic oscillation e^{-(k/k_D)^2} <= photon_ie_qsa_epsilon,
+       (k/k_D)^2 = k^2 int dtau [R^2/(1+R) + 16/15] / (6 (1+R) kappa'), R = 3 rho_b / (4 rho_g) (trapezoid over the nodes) */
+    if ((ppr->photon_ie_qsa == 1) && (k > ppr->photon_ie_qsa_k_min)) {
+      struct perturbations_photon_ie_Kpar kq;
+      double * pvb, X = 0., f, fprev = 0., Rr, dkn, Xs = log(1. / ppr->photon_ie_qsa_epsilon);
+      int lb = 0;
+      kq.ppt = ppt; kq.last = 0;
+      class_alloc(pvb, pba->bg_size * sizeof(double), ppt->error_message);
+      for (n = 0; n < N - 1; n++) {
+        class_call(background_at_tau(pba, nodes[n], normal_info, inter_closeby, &lb, pvb),
+                   pba->error_message, ppt->error_message);
+        perturbations_photon_ie_Kfun(&kq, nodes[n], &dkn);
+        Rr = 0.75 * pvb[pba->index_bg_rho_b] / pvb[pba->index_bg_rho_g];
+        f = (Rr * Rr / (1. + Rr) + 16. / 15.) / (6. * (1. + Rr) * dkn);
+        if (n > 0) X += k * k * 0.5 * (f + fprev) * (nodes[n] - nodes[n - 1]);
+        fprev = f;
+        if ((n >= 6) && (nodes[n] > tau_s) && (X >= Xs) && (nodes[n] < tau_end * (1. - 1.e-6))) {
+          N = n + 1;
+          g_ssa_here = _TRUE_;
+          ppw->g_qsa = _TRUE_;
+          break;
+        }
+      }
+      free(pvb);
+    }
+
+    /* photon small-scale approximation (unless the QSA comes first): the grid ends at the first node after the end
+       of tight coupling with k tau >= photon_ie_ssa_ktau and 1/(kappa' tau) >= photon_ie_ssa_tau_c_over_tau (tau* < tau_end) */
+    if ((ppr->photon_ie_ssa == 1) && (g_ssa_here == _FALSE_)) {
+      struct perturbations_photon_ie_Kpar kq;
+      double dkn;
+      kq.ppt = ppt; kq.last = 0;
+      for (n = 6; n < N - 1; n++) {
+        if ((nodes[n] <= tau_s) || (k * nodes[n] < ppr->photon_ie_ssa_ktau)) continue;
+        perturbations_photon_ie_Kfun(&kq, nodes[n], &dkn);
+        if (dkn * nodes[n] * ppr->photon_ie_ssa_tau_c_over_tau > 1.) continue;
+        if (nodes[n] < tau_end * (1. - 1.e-6)) {
+          N = n + 1;
+          g_ssa_here = _TRUE_;
+        }
+        break;
+      }
+    }
+  }
+
+  /** - ur nodes: from tau_ini, smooth spacing, the last node at or beyond tau_end */
+  if (ppt->has_ur_ie == _TRUE_) {
+    Nmax = 1024;
+    class_alloc(nodes_u, Nmax * sizeof(double), ppt->error_message);
+    t = tau_ini;
+    nodes_u[Nu++] = t;
+    while (t < tau_end) {
+      h = MIN(ppr->ur_ie_c_k / k, ppr->ur_ie_c_t * t);
+      t += h;
+      if (Nu == Nmax) {
+        Nmax *= 2;
+        class_realloc(nodes_u, Nmax * sizeof(double), ppt->error_message);
+      }
+      nodes_u[Nu++] = t;
+    }
+    class_test(Nu < 3, ppt->error_message, "ur_ie: too few nodes (%d)", Nu);
+    for (j = 1; j < interval_number; j++) {
+      for (n = 1; n < Nu - 1; n++) {
+        if (fabs(nodes_u[n] - interval_limit[j]) < 1.e-8 * interval_limit[j])
+          nodes_u[n] = interval_limit[j] + 0.01 * (nodes_u[n + 1] - interval_limit[j]);
+      }
+    }
+    tau_u_end = nodes_u[Nu - 1];
+    /* small-scale approximation: the grid ends at the first node with k tau >= ur_ie_ssa_ktau (tau* < tau_end) */
+    if (ppr->ur_ie_ssa == 1) {
+      for (n = 6; n < Nu - 1; n++) {
+        if (k * nodes_u[n] >= ppr->ur_ie_ssa_ktau) {
+          if (nodes_u[n] < tau_end * (1. - 1.e-6)) {
+            Nu = n + 1;
+            ssa_here = _TRUE_;
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  /** - ncdm nodes: from tau_ini, h = ncdm_ie_c_t tau (ncdm_ie_c_t_late tau after k tau = ncdm_ie_ktau_late), the last node at or beyond tau_end */
+  if (ppw->ncdm_ie_k == _TRUE_) {
+    Nmax = 1024;
+    class_alloc(nodes_n, Nmax * sizeof(double), ppt->error_message);
+    /* two spacings: ncdm_ie_c_t before tau_late_n, ncdm_ie_c_t_late after; tau_late_n = ncdm_ie_ktau_late / k (0: one spacing) */
+    double tau_late_n = (ppr->ncdm_ie_ktau_late > 0.) ? ppr->ncdm_ie_ktau_late / k : 0.;
+    t = tau_ini;
+    nodes_n[Nn++] = t;
+    while (t < tau_end) {
+      t += ((tau_late_n > 0. && t >= tau_late_n) ? ppr->ncdm_ie_c_t_late : ppr->ncdm_ie_c_t) * t;
+      if (Nn == Nmax) {
+        Nmax *= 2;
+        class_realloc(nodes_n, Nmax * sizeof(double), ppt->error_message);
+      }
+      nodes_n[Nn++] = t;
+    }
+    /* the last node exactly at tau_end: chi and q/eps at the nodes need a(tau), and the background table ends
+       at tau_0 (a node beyond it gave a stale a and a wrong chi in the last interval: 5e-5 errors at tau_0).
+       A last interval shorter than 0.3 h is merged with the previous one. */
+    if (Nn >= 3 && (tau_end - nodes_n[Nn - 2]) < 0.3 * (nodes_n[Nn - 2] - nodes_n[Nn - 3]))
+      Nn--;
+    nodes_n[Nn - 1] = tau_end;
+    class_test(Nn < 4, ppt->error_message, "ncdm_ie: too few nodes (%d)", Nn);
+    for (j = 1; j < interval_number; j++) {
+      for (n = 1; n < Nn - 1; n++) {
+        if (fabs(nodes_n[n] - interval_limit[j]) < 1.e-8 * interval_limit[j])
+          nodes_n[n] = interval_limit[j] + 0.01 * (nodes_n[n + 1] - interval_limit[j]);
+      }
+    }
+  }
+
+  if ((N == 0) && (Nu == 0) && (Nn == 0))
+    return _SUCCESS_;
+
+  /** - merged sampling: source times (all of them), photon nodes, ur nodes
+      1.. up to tau_end; quasi-coincident points are merged and the nodes are
+      moved onto the merged time (a source time if there is one) */
+  class_alloc(ppw->ie_merged_tau, (N + Nu + Nn + tau_size) * sizeof(double), ppt->error_message);
+  class_alloc(ppw->ie_merged_src, (N + Nu + Nn + tau_size) * sizeof(int), ppt->error_message);
+  class_alloc(ppw->ie_merged_node, (N + Nu + Nn + tau_size) * sizeof(int), ppt->error_message);
+  class_alloc(ppw->ie_merged_node_ur, (N + Nu + Nn + tau_size) * sizeof(int), ppt->error_message);
+  class_alloc(ppw->ie_merged_node_ncdm, (N + Nu + Nn + tau_size) * sizeof(int), ppt->error_message);
+  is = 0; in = 0; iu = (Nu > 0) ? 1 : 0; inn = (Nn > 0) ? 1 : 0; im = 0;
+  while (1) {
+    int has_s = (is < tau_size);
+    int has_g = (in < N) && (nodes[in] <= tau_end * (1. + 1.e-9));
+    int has_u = (iu < Nu) && (nodes_u[iu] <= tau_end * (1. + 1.e-9));
+    int has_n = (inn < Nn) && (nodes_n[inn] <= tau_end * (1. + 1.e-9));
+    if (!has_s && !has_g && !has_u && !has_n) break;
+    tm = 1.e300;
+    if (has_s) tm = MIN(tm, tau_sampling[is]);
+    if (has_g) tm = MIN(tm, nodes[in]);
+    if (has_u) tm = MIN(tm, nodes_u[iu]);
+    if (has_n) tm = MIN(tm, nodes_n[inn]);
+    /* prefer a source time within the merging tolerance */
+    src_here = (has_s && (tau_sampling[is] - tm < 1.e-9 * tm));
+    if (src_here) tm = tau_sampling[is];
+    ppw->ie_merged_tau[im] = tm;
+    ppw->ie_merged_src[im] = -1;
+    ppw->ie_merged_node[im] = -1;
+    ppw->ie_merged_node_ur[im] = -1;
+    ppw->ie_merged_node_ncdm[im] = -1;
+    if (src_here) {
+      ppw->ie_merged_src[im] = is;
+      is++;
+    }
+    if (has_g && (fabs(nodes[in] - tm) < 1.e-9 * tm)) {
+      if (nodes[in] <= tau_end) /* (a node beyond tau_end stays where it is) */
+        nodes[in] = tm;
+      ppw->ie_merged_node[im] = in;
+      in++;
+    }
+    if (has_u && (fabs(nodes_u[iu] - tm) < 1.e-9 * tm)) {
+      if (nodes_u[iu] <= tau_end) /* (a node beyond tau_end stays where it is) */
+        nodes_u[iu] = tm;
+      ppw->ie_merged_node_ur[im] = iu;
+      iu++;
+    }
+    if (has_n && (fabs(nodes_n[inn] - tm) < 1.e-9 * tm)) {
+      if (nodes_n[inn] <= tau_end)
+        nodes_n[inn] = tm;
+      ppw->ie_merged_node_ncdm[im] = inn;
+      inn++;
+    }
+    im++;
+  }
+  ppw->ie_merged_size = im;
+
+  /** - photon IE: optical depth at the nodes, SOE data, workspace */
+  if (N > 0) {
+    class_alloc(Kn, N * sizeof(double), ppt->error_message);
+    last = 0;
+    for (n = 0; n < N; n++)
+      Kn[n] = perturbations_photon_ie_K_at(ppt, nodes[n], &last);
+
+    xmax = 1.01 * k * (MAX(tau_end, nodes[N - 1]) - tau_A) + 2. * ppr->photon_ie_x0;
+    class_call(photon_ie_soe_init(ppr->photon_ie_x0, xmax, ppr->photon_ie_soe_ds, ppr->photon_ie_soe_eps,
+                                  &(ppw->ie_soe), ppt->error_message),
+               ppt->error_message, ppt->error_message);
+    class_call(photon_ie_init(&(ppw->ie), &(ppw->ie_soe), k, N, nodes, Kn,
+                              (ppw->index_ikout >= 0) ? _TRUE_ : _FALSE_,
+                              ppr->photon_ie_dkappa_max, ppt->error_message),
+               ppt->error_message, ppt->error_message);
+    free(nodes);
+    free(Kn);
+    ppw->ie.endpoint_corr = (ppr->photon_ie_endpoint_corr == 1) ? _TRUE_ : _FALSE_;
+    if (ppr->photon_ie_quad_order == 3) {
+      struct perturbations_photon_ie_Kpar kpar;
+      double t_w3 = perturbations_ie_wtime();
+      kpar.ppt = ppt; kpar.last = 0;
+      class_call(photon_ie_set_order3(&(ppw->ie), perturbations_photon_ie_Kfun, &kpar, ppr->photon_ie_kw3_dK_sub,
+                                      ppt->error_message),
+                 ppt->error_message, ppt->error_message);
+      if (ppt->perturbations_verbose > 3)
+        printf("photon_ie: k=%e kw3 weights %d nodes %.3e s\n", k, N, perturbations_ie_wtime() - t_w3);
+    }
+    ppw->photon_ie_on = _TRUE_;
+    if (g_ssa_here == _TRUE_)
+      ppw->g_ssa_tau = ppw->ie.tau[N - 1];
+  }
+
+  /** - ur IE: K = 0, SOE data, workspace (collisionless mode set in perturbations_ur_ie_start) */
+  if (Nu > 0) {
+    class_calloc(Ku, Nu, sizeof(double), ppt->error_message);
+    xmax = 1.01 * k * (MAX(nodes_u[Nu - 1], tau_u_end) - tau_ini) + 2. * ppr->photon_ie_x0;
+    class_call(photon_ie_soe_init(ppr->photon_ie_x0, xmax, ppr->photon_ie_soe_ds, ppr->photon_ie_soe_eps,
+                                  &(ppw->ur_ie_soe), ppt->error_message),
+               ppt->error_message, ppt->error_message);
+    class_call(photon_ie_init(&(ppw->ur_ie), &(ppw->ur_ie_soe), k, Nu, nodes_u, Ku, _FALSE_,
+                              ppr->photon_ie_dkappa_max, ppt->error_message),
+               ppt->error_message, ppt->error_message);
+    free(nodes_u);
+    free(Ku);
+    class_call(photon_ie_set_order3(&(ppw->ur_ie), perturbations_photon_ie_Kzero, NULL, 1.e30, ppt->error_message),
+               ppt->error_message, ppt->error_message);
+    ppw->ur_ie_on = _TRUE_;
+    if (ssa_here == _TRUE_)
+      ppw->ur_ssa_tau = ppw->ur_ie.tau[Nu - 1];
+  }
+
+  /** - ncdm IE: all bins of all species, SOE, workspace */
+  if (Nn > 0) {
+    int nb = 0, n_ncdm, index_q, ib = 0;
+    double * qv, * Mv, * dv;
+    struct perturbations_ncdm_ie_apar ap;
+    for (n_ncdm = 0; n_ncdm < pba->N_ncdm; n_ncdm++) nb += pba->q_size_ncdm[n_ncdm];
+    class_alloc(qv, nb * sizeof(double), ppt->error_message);
+    class_alloc(Mv, nb * sizeof(double), ppt->error_message);
+    class_alloc(dv, nb * sizeof(double), ppt->error_message);
+    for (n_ncdm = 0; n_ncdm < pba->N_ncdm; n_ncdm++)
+      for (index_q = 0; index_q < pba->q_size_ncdm[n_ncdm]; index_q++) {
+        qv[ib] = pba->q_ncdm[n_ncdm][index_q];
+        Mv[ib] = pba->M_ncdm[n_ncdm];
+        dv[ib] = pba->dlnf0_dlnq_ncdm[n_ncdm][index_q];
+        ib++;
+      }
+    ap.pba = pba; ap.last = 0;
+    class_alloc(ap.pvecback, pba->bg_size * sizeof(double), ppt->error_message);
+    class_call(ncdm_ie_init(&(ppw->nie), k, Nn, nodes_n, perturbations_ncdm_ie_afun, &ap, nb, qv, Mv, dv,
+                            (ppt->gauge == newtonian) ? _TRUE_ : _FALSE_, ppr->ncdm_ie_x0, ppr->ncdm_ie_xT,
+                            ppr->ncdm_ie_soe_ds, ppr->ncdm_ie_soe_eps,
+                            ppt->error_message),
+               ppt->error_message, ppt->error_message);
+    free(ap.pvecback); free(qv); free(Mv); free(dv); free(nodes_n);
+    class_alloc(ppw->ncdm_ie_Psi, 3 * nb * sizeof(double), ppt->error_message);
+    /* stress-energy sums per species of the last evaluation */
+    ppw->ncdm_ie_nS = 4 * pba->N_ncdm;
+    class_alloc(ppw->ncdm_ie_Slast, ppw->ncdm_ie_nS * sizeof(double), ppt->error_message);
+    /* small-scale approximation: bin b switches at the first node from which aH eps/(k q) <= ncdm_ie_ssa_s and
+       k tau >= ncdm_ie_ssa_ktau up to the last node (non-relativistic bins at late times can exceed it again: then no switch); at least 4 nodes of
+       history, not at the last node */
+    class_alloc(ppw->ncdm_ie_ssa_node, nb * sizeof(int), ppt->error_message);
+    for (ib = 0; ib < nb; ib++) ppw->ncdm_ie_ssa_node[ib] = -1;
+    ppw->ncdm_ssa_phip = ppw->ncdm_ssa_psi = ppw->ncdm_ssa_alpha = 0.;
+    if (ppr->ncdm_ie_ssa == 1) {
+      double * aHn, * pvb;
+      int n, lastb = 0;
+      class_alloc(aHn, Nn * sizeof(double), ppt->error_message);
+      class_alloc(pvb, pba->bg_size * sizeof(double), ppt->error_message);
+      for (n = 0; n < Nn; n++) {
+        class_call(background_at_tau(pba, MIN(ppw->nie.tau[n], pba->tau_table[pba->bt_size - 1]), short_info, inter_closeby,
+                                     &lastb, pvb), pba->error_message, ppt->error_message);
+        aHn[n] = pvb[pba->index_bg_a] * pvb[pba->index_bg_H];
+      }
+      for (ib = 0; ib < nb; ib++) {
+        struct ncdm_ie_bin * bb = &(ppw->nie.b[ib]);
+        for (n = Nn - 2; n >= 3; n--) {
+          double s = aHn[n] * sqrt(1. + ppw->nie.a[n] * ppw->nie.a[n] * bb->M * bb->M / (bb->q * bb->q)) / k;
+          if ((s > ppr->ncdm_ie_ssa_s) || (k * ppw->nie.tau[n] < ppr->ncdm_ie_ssa_ktau)) break;
+          ppw->ncdm_ie_ssa_node[ib] = n;
+        }
+        /* s at the last node too */
+        if (aHn[Nn - 1] * sqrt(1. + ppw->nie.a[Nn - 1] * ppw->nie.a[Nn - 1] * bb->M * bb->M / (bb->q * bb->q)) / k > ppr->ncdm_ie_ssa_s)
+          ppw->ncdm_ie_ssa_node[ib] = -1;
+      }
+      free(aHn); free(pvb);
+    }
+    ppw->ncdm_ie_on = _TRUE_;
+  }
+
+  /* ndf15 steps past the nodes: sigma beyond the solved nodes is extrapolated
+     inside a step and corrected afterwards (perturbations_photon_ie_step_hook) */
+  ppw->ie_pc = ((ppr->evolver == rk) || (ppw->ie_rk == _TRUE_)) ? _FALSE_ : _TRUE_;
+  if (ppw->photon_ie_on == _TRUE_) {
+    ppw->ie.allow_extrap = ppw->ie_pc;
+  }
+  if (ppw->ur_ie_on == _TRUE_) {
+    ppw->ur_ie.allow_extrap = ppw->ie_pc;
+  }
+  ppw->ie_n_corr = 0;
+  ppw->ie_wtime = perturbations_ie_wtime();
+
+  ppw->ie_any_on = _TRUE_;
+
+  if (ppt->perturbations_verbose > 3)
+    printf("photon_ie: k=%e tau_ini=%e tau_A=%e tau_s=%e tau_end=%e nodes=%d soe=%d ur nodes=%d ur soe=%d\n",
+           k, tau_ini, tau_A, tau_s, tau_end, N,
+           (N > 0) ? ppw->ie_soe.P : 0, Nu, (Nu > 0) ? ppw->ur_ie_soe.P : 0);
+
+  return _SUCCESS_;
+}
+
+/** free the IE workspaces of this k (photons, massless and massive neutrinos) */
+int perturbations_photon_ie_free(struct perturbations_workspace * ppw) {
+  if (ppw->photon_ie_on == _TRUE_) {
+    photon_ie_free(&(ppw->ie));
+    photon_ie_soe_free(&(ppw->ie_soe));
+    ppw->photon_ie_on = _FALSE_;
+  }
+  if (ppw->ur_ie_on == _TRUE_) {
+    photon_ie_free(&(ppw->ur_ie));
+    photon_ie_soe_free(&(ppw->ur_ie_soe));
+    ppw->ur_ie_on = _FALSE_;
+  }
+  if (ppw->ncdm_ie_on == _TRUE_) {
+    ncdm_ie_free(&(ppw->nie));
+    free(ppw->ncdm_ie_Psi);
+    free(ppw->ncdm_ie_Slast);
+    free(ppw->ncdm_ie_ssa_node);
+    ppw->ncdm_ie_on = _FALSE_;
+  }
+  if (ppw->ie_dy_size > 0) {
+    free(ppw->ie_dy);
+    ppw->ie_dy_size = 0;
+  }
+  if (ppw->ie_any_on == _TRUE_) {
+    free(ppw->ie_merged_tau);
+    free(ppw->ie_merged_src);
+    free(ppw->ie_merged_node);
+    free(ppw->ie_merged_node_ur);
+    free(ppw->ie_merged_node_ncdm);
+    ppw->ie_any_on = _FALSE_;
+  }
+  return _SUCCESS_;
+}
+
+/**
+ * Newtonian-gauge IE sources at the current time (background, thermodynamics
+ * and metric in ppw must refer to it): delta_g, theta_b, phi', psi. In the
+ * synchronous gauge they are obtained with alpha = (h'+6 eta')/(2k^2) and
+ * alpha' (alpha_dot if not NULL, otherwise the alpha' of the traceless ij
+ * Einstein equation): psi = a'/a alpha + alpha', phi' = eta' - (a'/a)' alpha - a'/a alpha'.
+ */
+int perturbations_ie_newtonian_sources(struct background * pba,
+                                       struct perturbations * ppt,
+                                       struct perturbations_workspace * ppw,
+                                       double k,
+                                       double * y,
+                                       double * alpha_dot,
+                                       double * delta_g,
+                                       double * theta_b,
+                                       double * phi_prime,
+                                       double * psi) {
+  double a, aH, aH_prime, alpha, alpha_prime;
+
+  *delta_g = y[ppw->pv->index_pt_delta_g];
+  *theta_b = y[ppw->pv->index_pt_theta_b];
+
+  if (ppt->gauge == synchronous) {
+    a = ppw->pvecback[pba->index_bg_a];
+    aH = a * ppw->pvecback[pba->index_bg_H];
+    aH_prime = aH * aH + a * ppw->pvecback[pba->index_bg_H_prime];
+    alpha = ppw->pvecmetric[ppw->index_mt_alpha];
+    alpha_prime = (alpha_dot != NULL) ? *alpha_dot : ppw->pvecmetric[ppw->index_mt_alpha_prime];
+    *delta_g -= 4. * aH * alpha;
+    *theta_b += k * k * alpha;
+    *psi = aH * alpha + alpha_prime;
+    *phi_prime = ppw->pvecmetric[ppw->index_mt_eta_prime] - aH_prime * alpha - aH * alpha_prime;
+  }
+  else {
+    *psi = ppw->pvecmetric[ppw->index_mt_psi];
+    *phi_prime = ppw->pvecmetric[ppw->index_mt_phi_prime];
+  }
+  return _SUCCESS_;
+}
+
+/**
+ * Synchronous gauge: exact derivative of alpha = (h'+6 eta')/(2k^2) along the
+ * solution, d alpha/d tau = [alpha(tau+e, y+e y') - alpha(tau-e, y-e y')]/(2e)
+ * (alpha is linear in y; e = 1e-6 tau). The alpha' of the traceless ij
+ * Einstein equation differs from it by the inconsistency of the approximate
+ * (tight-coupling) photon shear, and the massless-neutrino hierarchy only
+ * sees h' and eta'. On return, background, thermodynamics and metric in ppw
+ * refer to tau again.
+ */
+int perturbations_ie_alpha_dot(struct perturbations_parameters_and_workspace * pppaw,
+                               double tau,
+                               double * y,
+                               double * dy,
+                               double * alpha_dot,
+                               ErrorMsg error_message) {
+  struct background * pba = pppaw->pba;
+  struct perturbations * ppt = pppaw->ppt;
+  struct perturbations_workspace * ppw = pppaw->ppw;
+  int m, j, n = ppw->pv->pt_size, backward, forward = _FALSE_, ex_g = _FALSE_, ex_u = _FALSE_;
+  double eps = 1.e-6 * tau, e, ts, al[2];
+  double * ys;
+
+  /* central difference; one-sided (second order) at the end of the background table */
+  backward = (tau + eps > pba->tau_table[pba->bt_size - 1]);
+  /* the ncdm IE cannot be evaluated before its last committed node: one-sided forward (second order) there */
+  if ((ppw->ncdm_ie_on == _TRUE_) && (ppw->nie.n_known > 0) && (tau - 2. * eps < ppw->nie.tau[ppw->nie.n_known - 1])) {
+    class_test(backward == _TRUE_, error_message, "ncdm_ie: no stencil for alpha' at tau=%e", tau);
+    forward = _TRUE_;
+  }
+
+  /* sigma is not used for alpha: allow the IE interpolation slightly beyond the solved nodes */
+  if (ppw->photon_ie_on == _TRUE_) { ex_g = ppw->ie.allow_extrap; ppw->ie.allow_extrap = _TRUE_; }
+  if (ppw->ur_ie_on == _TRUE_) { ex_u = ppw->ur_ie.allow_extrap; ppw->ur_ie.allow_extrap = _TRUE_; }
+
+  /* after tight coupling: alpha' of the traceless ij Einstein equation at tau (no stencil: the stencil costs two
+     uncached ncdm IE evaluations per call) */
+  if (ppw->approx[ppw->index_ap_tca] == (int)tca_off) {
+    class_call(background_at_tau(pba, tau, normal_info, inter_closeby, &(ppw->last_index_back), ppw->pvecback),
+               pba->error_message, error_message);
+    class_call(thermodynamics_at_z(pba, pppaw->pth, 1. / ppw->pvecback[pba->index_bg_a] - 1., inter_closeby,
+                                   &(ppw->last_index_thermo), ppw->pvecback, ppw->pvecthermo),
+               pppaw->pth->error_message, error_message);
+    class_call(perturbations_einstein(pppaw->ppr, pba, pppaw->pth, ppt, pppaw->index_md, pppaw->k, tau, y, ppw),
+               ppt->error_message, error_message);
+    *alpha_dot = ppw->pvecmetric[ppw->index_mt_alpha_prime];
+    if (ppw->photon_ie_on == _TRUE_) ppw->ie.allow_extrap = ex_g;
+    if (ppw->ur_ie_on == _TRUE_) ppw->ur_ie.allow_extrap = ex_u;
+    return _SUCCESS_;
+  }
+
+  class_alloc(ys, n * sizeof(double), error_message);
+  for (m = 0; m <= 2; m++) {
+    /* m = 0, 1: stencil points; m = 2: back to tau (state of ppw restored) */
+    if (m == 2) e = 0.;
+    else if (backward) e = -(m + 1.) * eps;
+    else if (forward) e = (m + 1.) * eps;
+    else e = (m == 0) ? eps : -eps;
+    ts = tau + e;
+    for (j = 0; j < n; j++) ys[j] = y[j] + e * dy[j];
+    class_call(background_at_tau(pba, ts, normal_info, inter_closeby, &(ppw->last_index_back), ppw->pvecback),
+               pba->error_message, error_message);
+    class_call(thermodynamics_at_z(pba, pppaw->pth, 1. / ppw->pvecback[pba->index_bg_a] - 1., inter_closeby,
+                                   &(ppw->last_index_thermo), ppw->pvecback, ppw->pvecthermo),
+               pppaw->pth->error_message, error_message);
+    class_call(perturbations_einstein(pppaw->ppr, pba, pppaw->pth, ppt, pppaw->index_md, pppaw->k, ts,
+                                      (m == 2) ? y : ys, ppw),
+               ppt->error_message, error_message);
+    if (m < 2) al[m] = ppw->pvecmetric[ppw->index_mt_alpha];
+  }
+  free(ys);
+  if (backward)  /* (3 alpha(tau) - 4 alpha(tau-e) + alpha(tau-2e)) / (2e) */
+    *alpha_dot = (3. * ppw->pvecmetric[ppw->index_mt_alpha] - 4. * al[0] + al[1]) / (2. * eps);
+  else if (forward)  /* (-3 alpha(tau) + 4 alpha(tau+e) - alpha(tau+2e)) / (2e) */
+    *alpha_dot = (-3. * ppw->pvecmetric[ppw->index_mt_alpha] + 4. * al[0] - al[1]) / (2. * eps);
+  else
+    *alpha_dot = (al[0] - al[1]) / (2. * eps);
+
+  if (ppw->photon_ie_on == _TRUE_) ppw->ie.allow_extrap = ex_g;
+  if (ppw->ur_ie_on == _TRUE_) ppw->ur_ie.allow_extrap = ex_u;
+  return _SUCCESS_;
+}
+
+/** window w(X) of the oscillating part (F_early + boundary terms) seen by the ODEs: 1 for X <= x1, cos^2 ramp to 0 at x2; 1 everywhere if x2 <= 0 */
+static double perturbations_ssa_window(struct precision * ppr, double X) {
+  double x1 = ppr->ie_ssa_window_x1, x2 = ppr->ie_ssa_window_x2, c;
+  if ((x2 <= 0.) || (X <= x1)) return 1.;
+  if (X >= x2) return 0.;
+  c = cos(0.5 * _PI_ * (X - x1) / (x2 - x1));
+  return c * c;
+}
+
+/**
+ * ur SSA: delta_ur, theta_ur (gauge of the run) and shear_ur at the current tau from F (photon_ie_ssa_eval_ur:
+ * F_early and the boundary terms at tau*) plus the local terms with the current guess of phi', psi (and alpha):
+ * F_l += -(8/k) J_l(0) phi' - 4 delta_l0 psi, J_l(0) = {-pi/2, -1, -pi/4} (8/k: see the ur SSA comment in photon_ie.h):
+ * F0 += -4 psi + (4 pi/k) phi', F1 += (8/k) phi', F2 += (2 pi/k) phi' (Newtonian F0 = delta, F1 = 4 theta/(3k),
+ * F2 = 2 shear); synchronous: delta += 4 aH alpha, theta -= k^2 alpha.
+ */
+int perturbations_ur_ssa_values(struct background * pba,
+                                struct perturbations * ppt,
+                                struct perturbations_workspace * ppw,
+                                double k,
+                                double * F) {
+  double phip = ppw->ur_ssa_phip, psi = ppw->ur_ssa_psi, w = ppw->ur_ssa_w, J0[3];
+  double L0, L1, L2;
+  photon_ie_ssa_local(J0);
+  L0 = -4. * psi - 8. / k * J0[0] * phip;
+  L1 = -8. / k * J0[1] * phip;
+  L2 = -8. / k * J0[2] * phip;
+  ppw->ur_ssa_delta_f = F[0] + L0;
+  ppw->ur_ssa_theta_f = 0.75 * k * (F[1] + L1);
+  ppw->ur_ssa_shear_f = 0.5 * (F[2] + L2);
+  ppw->ur_ssa_delta = w * F[0] + L0;
+  ppw->ur_ssa_theta = 0.75 * k * (w * F[1] + L1);
+  ppw->ie_shear_ur = 0.5 * (w * F[2] + L2);
+  if (ppt->gauge == synchronous) {
+    double aH = ppw->pvecback[pba->index_bg_a] * ppw->pvecback[pba->index_bg_H];
+    ppw->ur_ssa_delta += 4. * aH * ppw->ur_ssa_alpha;
+    ppw->ur_ssa_theta -= k * k * ppw->ur_ssa_alpha;
+    ppw->ur_ssa_delta_f += 4. * aH * ppw->ur_ssa_alpha;
+    ppw->ur_ssa_theta_f -= k * k * ppw->ur_ssa_alpha;
+  }
+  return _SUCCESS_;
+}
+
+/**
+ * ur SSA switch at tau* (the last ur node; the evolver has stopped there and the sources at tau* are recorded):
+ * stop advancing the IE (photon_ie_ssa_freeze_ur), set the guesses phi', psi (alpha) from the Einstein equations at tau*, and switch on.
+ */
+int perturbations_ur_ssa_start(struct perturbations_parameters_and_workspace * pppaw,
+                               double tau,
+                               ErrorMsg error_message) {
+  struct background * pba = pppaw->pba;
+  struct perturbations * ppt = pppaw->ppt;
+  struct perturbations_workspace * ppw = pppaw->ppw;
+  double k = pppaw->k, dg, tb, F[3], d_ode, t_ode;
+  double * y = ppw->pv->y;
+  class_test(fabs(tau - ppw->ur_ie.tau[ppw->ur_ie.N - 1]) > 1.e-10 * tau, error_message,
+             "ur SSA: switch at tau=%e but the last ur node is at %e", tau, ppw->ur_ie.tau[ppw->ur_ie.N - 1]);
+  class_call(photon_ie_ssa_freeze_ur(&(ppw->ur_ie), error_message), error_message, error_message);
+  /* metric at tau* (SSA still off) */
+  class_call(background_at_tau(pba, tau, normal_info, inter_closeby, &(ppw->last_index_back), ppw->pvecback),
+             pba->error_message, error_message);
+  class_call(thermodynamics_at_z(pba, pppaw->pth, 1. / ppw->pvecback[pba->index_bg_a] - 1., inter_closeby,
+                                 &(ppw->last_index_thermo), ppw->pvecback, ppw->pvecthermo),
+             pppaw->pth->error_message, error_message);
+  class_call(perturbations_einstein(pppaw->ppr, pba, pppaw->pth, ppt, pppaw->index_md, k, tau, y, ppw),
+             ppt->error_message, error_message);
+  class_call(perturbations_ie_newtonian_sources(pba, ppt, ppw, k, y, NULL, &dg, &tb, &(ppw->ur_ssa_phip), &(ppw->ur_ssa_psi)),
+             error_message, error_message);
+  if (ppt->gauge == synchronous)
+    ppw->ur_ssa_alpha = ppw->pvecmetric[ppw->index_mt_alpha];
+  ppw->ur_ssa_w = 1.;
+  if (ppt->perturbations_verbose > 3) {
+    /* continuity check at tau*: SSA (X = 0) vs ODE delta_ur, theta_ur and the IE shear at the last node */
+    d_ode = y[ppw->pv->index_pt_delta_ur];
+    t_ode = y[ppw->pv->index_pt_theta_ur];
+    class_call(photon_ie_ssa_eval_ur(&(ppw->ur_ie), tau, F), error_message, error_message);
+    perturbations_ur_ssa_values(pba, ppt, ppw, k, F);
+    printf("ur_ssa: k=%e tau*=%e (k tau* = %.1f, %d nodes): delta %.6e (ODE %.6e) theta %.6e (ODE %.6e) shear %.6e (IE %.6e) phi'*=%.3e psi*=%.3e\n",
+           k, tau, k * tau, ppw->ur_ie.N, ppw->ur_ssa_delta_f, d_ode, ppw->ur_ssa_theta_f, t_ode, ppw->ur_ssa_shear_f,
+           ppw->ur_ie.sig[ppw->ur_ie.N - 1], ppw->ur_ie.ssa_phip, ppw->ur_ie.ssa_psi);
+  }
+  ppw->ur_ssa_on = _TRUE_;
+  return _SUCCESS_;
+}
+
+/**
+ * Photon SSA: sources s0, s1, s1d of the terms of F_late at the current time (boundary terms at tau*, local
+ * terms at tau; background and thermodynamics in ppw refer to it): the S_0 (with delta_g -> delta_Q), S_1 and
+ * S_1' + kappa' S_1 of paper App. E,
+ * Newtonian theta_b, phi', psi:
+ *   s0 = kappa' delta_Q/4 + phi',  delta_Q = -4 psi - 4 kappa' theta_b/k^2,
+ *   s1 = kappa' theta_b/k + k psi,
+ *   s1d = kappa' s1 + (kappa'' theta_b + kappa' theta_b')/k + k phi'  (psi' -> phi'),
+ * with theta_b' = -aH theta_b + c_b^2 k^2 delta_b + k^2 psi (photon drag O(kappa'^2) neglected).
+ */
+int perturbations_photon_ssa_sources(struct background * pba,
+                                     struct thermodynamics * pth,
+                                     struct perturbations_workspace * ppw,
+                                     double k,
+                                     double theta_b_N,
+                                     double delta_b,
+                                     double phip,
+                                     double psi,
+                                     double * s) {
+  double dk = ppw->pvecthermo[pth->index_th_dkappa];
+  double ddk = ppw->pvecthermo[pth->index_th_ddkappa];
+  double aH = ppw->pvecback[pba->index_bg_a] * ppw->pvecback[pba->index_bg_H];
+  double tbp = -aH * theta_b_N + ppw->pvecthermo[pth->index_th_cb2] * k * k * delta_b + k * k * psi;
+  double dQ = -4. * psi - 4. * dk * theta_b_N / (k * k);
+  s[0] = dk * dQ / 4. + phip;
+  s[1] = dk * theta_b_N / k + k * psi;
+  s[2] = dk * s[1] + (ddk * theta_b_N + dk * tbp) / k + k * phip;
+  return _SUCCESS_;
+}
+
+/**
+ * Photon SSA: delta_g, theta_g (gauge of the run), shear_g, Pi and G_0..2 at the current tau from F
+ * (photon_ie_ssa_eval_g: F_early, Pi_early and the boundary terms at tau*) plus the local terms
+ *   F_l -= (4/k) J_l(0) s0 + (4/k) j_l(0) s1 + (4/k^2) J_l(0) s1d,  J_l(0) = -pi/2, -1, -pi/4, j_l(0) = 1, 0, 0
+ * with the current guesses of phi', psi (and alpha); Pi = F_2 + Pi_early (paper App. E); synchronous: delta += 4 aH alpha,
+ * theta -= k^2 alpha.
+ */
+int perturbations_photon_ssa_values(struct background * pba,
+                                    struct thermodynamics * pth,
+                                    struct perturbations * ppt,
+                                    struct perturbations_workspace * ppw,
+                                    double k,
+                                    double * y,
+                                    double * F) {
+  double sv[3], J0[3], F0, F1, F2;
+  double tbN = y[ppw->pv->index_pt_theta_b];
+  if (ppt->gauge == synchronous) tbN += k * k * ppw->g_ssa_alpha;
+  if (ppw->g_qsa == _TRUE_) {
+    /* QSA (Newtonian): delta_g' = 0 gives theta_g = 3 phi'; theta_g' = 0 with shear_g = 0 gives
+       delta_g = -4 psi - 4 kappa' (theta_b - theta_g) / k^2; no polarization, no history */
+    double thN = 3. * ppw->g_ssa_phip;
+    double dN = -4. * ppw->g_ssa_psi - 4. * ppw->pvecthermo[pth->index_th_dkappa] * (tbN - thN) / (k * k);
+    ppw->g_ssa_delta = ppw->g_ssa_delta_f = dN;
+    ppw->g_ssa_theta = ppw->g_ssa_theta_f = thN;
+    ppw->ie_shear_g = ppw->g_ssa_shear_f = 0.;
+    ppw->ie_Pi = 0.;
+    ppw->g_ssa_G[0] = ppw->g_ssa_G[1] = ppw->g_ssa_G[2] = 0.;
+    if (ppt->gauge == synchronous) {
+      double aHq = ppw->pvecback[pba->index_bg_a] * ppw->pvecback[pba->index_bg_H];
+      ppw->g_ssa_delta += 4. * aHq * ppw->g_ssa_alpha;
+      ppw->g_ssa_theta -= k * k * ppw->g_ssa_alpha;
+      ppw->g_ssa_delta_f += 4. * aHq * ppw->g_ssa_alpha;
+      ppw->g_ssa_theta_f -= k * k * ppw->g_ssa_alpha;
+    }
+    return _SUCCESS_;
+  }
+  photon_ie_ssa_local(J0);
+  perturbations_photon_ssa_sources(pba, pth, ppw, k, tbN, y[ppw->pv->index_pt_delta_b], ppw->g_ssa_phip, ppw->g_ssa_psi, sv);
+  double w = ppw->g_ssa_w, L0, L1, L2;
+  L0 = -4. / k * J0[0] * sv[0] - 4. / k * sv[1] - 4. / (k * k) * J0[0] * sv[2];
+  L1 = -4. / k * J0[1] * sv[0] - 4. / (k * k) * J0[1] * sv[2];
+  L2 = -4. / k * J0[2] * sv[0] - 4. / (k * k) * J0[2] * sv[2];
+  F0 = F[0] + L0; F1 = F[1] + L1; F2 = F[2] + L2;
+  ppw->g_ssa_delta_f = F0;
+  ppw->g_ssa_theta_f = 0.75 * k * F1;
+  ppw->g_ssa_shear_f = 0.5 * F2;
+  ppw->ie_Pi = F2 + F[3];                         /* CMB source only: full */
+  ppw->g_ssa_G[0] = F[4]; ppw->g_ssa_G[1] = F[5]; ppw->g_ssa_G[2] = F[6];
+  /* seen by the ODEs (Einstein, baryon drag): local terms + w x (F_early + boundary terms) */
+  ppw->g_ssa_delta = w * F[0] + L0;
+  ppw->g_ssa_theta = 0.75 * k * (w * F[1] + L1);
+  ppw->ie_shear_g = 0.5 * (w * F[2] + L2);
+  if (ppt->gauge == synchronous) {
+    double aH = ppw->pvecback[pba->index_bg_a] * ppw->pvecback[pba->index_bg_H];
+    ppw->g_ssa_delta += 4. * aH * ppw->g_ssa_alpha;
+    ppw->g_ssa_theta -= k * k * ppw->g_ssa_alpha;
+    ppw->g_ssa_delta_f += 4. * aH * ppw->g_ssa_alpha;
+    ppw->g_ssa_theta_f -= k * k * ppw->g_ssa_alpha;
+  }
+  return _SUCCESS_;
+}
+
+/**
+ * Photon SSA switch at tau* (the last photon node; the evolver has stopped there, the sources at tau* are
+ * recorded and sigma, Pi are solved there): stop advancing the photon IE (photon_ie_ssa_freeze_g), set the boundary sources s0*, s1*, s1d*
+ * (S_0, S_1, S_1' + kappa' S_1 of paper App. E at tau*)
+ * and the guesses phi', psi (alpha) from the Einstein equations at tau*, and switch on.
+ */
+int perturbations_photon_ssa_start(struct perturbations_parameters_and_workspace * pppaw,
+                                   double tau,
+                                   ErrorMsg error_message) {
+  struct background * pba = pppaw->pba;
+  struct thermodynamics * pth = pppaw->pth;
+  struct perturbations * ppt = pppaw->ppt;
+  struct perturbations_workspace * ppw = pppaw->ppw;
+  double k = pppaw->k, dg, tb, php, psi, F[7], d_ode, t_ode;
+  double * y = ppw->pv->y;
+  int ns = ppw->ie.N - 1;
+  class_test(fabs(tau - ppw->ie.tau[ns]) > 1.e-10 * tau, error_message,
+             "photon SSA: switch at tau=%e but the last photon node is at %e", tau, ppw->ie.tau[ns]);
+  class_test(ppw->approx[ppw->index_ap_tca] != (int)tca_off, error_message, "photon SSA: switch during tight coupling");
+  if (ppw->g_qsa == _FALSE_) /* QSA: no history */
+    class_call(photon_ie_ssa_freeze_g(&(ppw->ie), error_message), error_message, error_message);
+  /* metric at tau* (SSA still off) */
+  class_call(background_at_tau(pba, tau, normal_info, inter_closeby, &(ppw->last_index_back), ppw->pvecback),
+             pba->error_message, error_message);
+  class_call(thermodynamics_at_z(pba, pth, 1. / ppw->pvecback[pba->index_bg_a] - 1., inter_closeby,
+                                 &(ppw->last_index_thermo), ppw->pvecback, ppw->pvecthermo),
+             pth->error_message, error_message);
+  class_call(perturbations_einstein(pppaw->ppr, pba, pth, ppt, pppaw->index_md, k, tau, y, ppw),
+             ppt->error_message, error_message);
+  class_call(perturbations_ie_newtonian_sources(pba, ppt, ppw, k, y, NULL, &dg, &tb, &php, &psi),
+             error_message, error_message);
+  perturbations_photon_ssa_sources(pba, pth, ppw, k, tb, y[ppw->pv->index_pt_delta_b], php, psi, ppw->ie.ssa_s);
+  ppw->g_ssa_phip = php;
+  ppw->g_ssa_psi = psi;
+  if (ppt->gauge == synchronous)
+    ppw->g_ssa_alpha = ppw->pvecmetric[ppw->index_mt_alpha];
+  ppw->g_ssa_Ks = ppw->ie.K[ns];
+  ppw->g_ssa_w = 1.;
+  ppw->g_ssa_last = 0;
+  if (ppt->perturbations_verbose > 3) {
+    /* continuity check at tau*: SSA (X = 0) vs ODE delta_g, theta_g and the IE sigma, Pi at the last node */
+    d_ode = y[ppw->pv->index_pt_delta_g];
+    t_ode = y[ppw->pv->index_pt_theta_g];
+    if (ppw->g_qsa == _FALSE_)
+      class_call(photon_ie_ssa_eval_g(&(ppw->ie), tau, 1., F), error_message, error_message);
+    perturbations_photon_ssa_values(pba, pth, ppt, ppw, k, y, F);
+    printf("photon_%s: k=%e tau*=%e (k tau* = %.1f, kappa' tau* = %.2e, %d nodes): delta %.6e (ODE %.6e) theta %.6e (ODE %.6e) shear %.6e (IE %.6e) Pi %.6e (IE %.6e)\n",
+           (ppw->g_qsa == _TRUE_) ? "qsa" : "ssa", k, tau, k * tau, ppw->pvecthermo[pth->index_th_dkappa] * tau, ns + 1, ppw->g_ssa_delta_f, d_ode,
+           ppw->g_ssa_theta_f, t_ode, ppw->g_ssa_shear_f, ppw->ie.sig[ns], ppw->ie_Pi, ppw->ie.Pi[ns]);
+  }
+  ppw->g_ssa_on = _TRUE_;
+  return _SUCCESS_;
+}
+
+/**
+ * ur IE, right after the initial conditions (tau = tau_ini = ur node 0): set
+ * the free-streaming term of the initial multipoles, evaluate the metric at
+ * tau_ini, record the node-0 sources and solve node 1. Node 0 is not in the
+ * merged sampling (the evolvers do not call the output routine at tau_ini).
+ */
+int perturbations_ur_ie_start(struct perturbations_parameters_and_workspace * pppaw,
+                              double tau,
+                              ErrorMsg error_message) {
+  struct perturbations_workspace * ppw = pppaw->ppw;
+  struct perturbations * ppt = pppaw->ppt;
+  double * dy, delta_g, theta_b, phi_prime, psi;
+
+  double F0, F1, a, aH, alpha, alpha_dot = 0., k = pppaw->k;
+
+  class_test(fabs(tau - ppw->ur_ie.tau[0]) > 1.e-12 * tau, error_message,
+             "ur_ie: start at tau=%e but node 0 at %e", tau, ppw->ur_ie.tau[0]);
+
+  /* sigma_ur(tau_ini) for the metric evaluation below: the initial shear */
+  ppw->ur_ie.sig[0] = 0.5 * ppw->ur_ie_ini[2];
+  ppw->ur_ie.n_known = 1;
+
+  /* background, thermodynamics and metric at tau_ini (and, in the
+     synchronous gauge, the exact alpha') */
+  class_alloc(dy, ppw->pv->pt_size * sizeof(double), error_message);
+  class_call(perturbations_derivs(tau, ppw->pv->y, dy, pppaw, error_message),
+             error_message, error_message);
+  if (ppt->gauge == synchronous)
+    class_call(perturbations_ie_alpha_dot(pppaw, tau, ppw->pv->y, dy, &alpha_dot, error_message),
+               error_message, error_message);
+  free(dy);
+
+  /* initial multipoles; F_0, F_1 to the Newtonian gauge with
+     alpha = (h'+6 eta')/(2k^2) from the Einstein equations */
+  F0 = ppw->ur_ie_ini[0];
+  F1 = ppw->ur_ie_ini[1];
+  if (ppt->gauge == synchronous) {
+    a = ppw->pvecback[pppaw->pba->index_bg_a];
+    aH = a * ppw->pvecback[pppaw->pba->index_bg_H];
+    alpha = ppw->pvecmetric[ppw->index_mt_alpha];
+    F0 -= 4. * aH * alpha;
+    F1 += 4. / (3. * k) * k * k * alpha;
+  }
+  class_call(photon_ie_set_collisionless(&(ppw->ur_ie), F0, F1, ppw->ur_ie_ini[2], ppw->ur_ie_ini[3], error_message),
+             error_message, error_message);
+
+  class_call(perturbations_ie_newtonian_sources(pppaw->pba, ppt, ppw, pppaw->k, ppw->pv->y,
+                                                (ppt->gauge == synchronous) ? &alpha_dot : NULL,
+                                                &delta_g, &theta_b, &phi_prime, &psi),
+             error_message, error_message);
+  photon_ie_set_source(&(ppw->ur_ie), 0, 0., 0., phi_prime, psi);
+  class_call(photon_ie_step(&(ppw->ur_ie), 1, error_message), error_message, error_message);
+  photon_ie_commit(&(ppw->ur_ie));
+  return _SUCCESS_;
+}
+
+/**
+ * ncdm IE start at tau_ini (node 0): initial Psi_0..3 of every bin from the adiabatic initial conditions (as
+ * CLASS's ncdm hierarchy, in the gauge of the run), metric at tau_ini (Psi = Psi_ini there), node 0 committed.
+ */
+int perturbations_ncdm_ie_start(struct perturbations_parameters_and_workspace * pppaw,
+                                double tau,
+                                ErrorMsg error_message) {
+  struct perturbations_workspace * ppw = pppaw->ppw;
+  struct background * pba = pppaw->pba;
+  double k = pppaw->k, q, eps, d, a, Psi[4], * dy;
+  int n_ncdm, index_q, ib = 0;
+
+  class_test(fabs(tau - ppw->nie.tau[0]) > 1.e-12 * tau, error_message,
+             "ncdm_ie: start at tau=%e but node 0 at %e", tau, ppw->nie.tau[0]);
+  a = ppw->nie.a[0];
+  for (n_ncdm = 0; n_ncdm < pba->N_ncdm; n_ncdm++)
+    for (index_q = 0; index_q < pba->q_size_ncdm[n_ncdm]; index_q++) {
+      q = pba->q_ncdm[n_ncdm][index_q];
+      eps = sqrt(q * q + a * a * pba->M_ncdm[n_ncdm] * pba->M_ncdm[n_ncdm]);
+      d = pba->dlnf0_dlnq_ncdm[n_ncdm][index_q];
+      Psi[0] = -0.25 * ppw->ncdm_ie_ini[0] * d;
+      Psi[1] = -eps / 3. / q / k * ppw->ncdm_ie_ini[1] * d;
+      Psi[2] = -0.5 * ppw->ncdm_ie_ini[2] * d;
+      Psi[3] = -0.25 * ppw->ncdm_ie_ini[3] * d;
+      ncdm_ie_set_initial(&(ppw->nie), ib, Psi);
+      ib++;
+    }
+  class_alloc(dy, ppw->pv->pt_size * sizeof(double), error_message);
+  class_call(perturbations_derivs(tau, ppw->pv->y, dy, pppaw, error_message), error_message, error_message);
+  free(dy);
+  class_call(ncdm_ie_commit(&(ppw->nie), 0, ppw->ncdm_ie_m1, ppw->ncdm_ie_m2, error_message), error_message, error_message);
+  return _SUCCESS_;
+}
+
+/**
+ * Output routine handed to the evolver in IE mode. The evolver lands exactly
+ * on every point of the merged sampling and calls this routine there (RK:
+ * right after perturbations_derivs(tau); ndf15: from dense output). At an IE
+ * node n (photon and/or ur): store the Newtonian-gauge IE sources
+ * (delta_g, theta_b, phi', psi) and solve the IE at node n+1, which only
+ * needs sources at nodes <= n. At an ncdm IE node: commit the node with the
+ * metric at tau and start the SSA of the bins that switch there. At a source
+ * time: call perturbations_sources.
+ */
+int perturbations_photon_ie_output(double tau,
+                                   double * y,
+                                   double * dy,
+                                   int index_x,
+                                   void * parameters_and_workspace,
+                                   ErrorMsg error_message) {
+
+  struct perturbations_parameters_and_workspace * pppaw = (struct perturbations_parameters_and_workspace *) parameters_and_workspace;
+  struct background * pba = pppaw->pba;
+  struct perturbations * ppt = pppaw->ppt;
+  struct perturbations_workspace * ppw = pppaw->ppw;
+  double k = pppaw->k;
+  int in = ppw->ie_merged_node[index_x];
+  int iu = ppw->ie_merged_node_ur[index_x];
+  int inn = ppw->ie_merged_node_ncdm[index_x];
+  int is = ppw->ie_merged_src[index_x];
+
+  int need_g, need_u;
+  double delta_g, theta_b, phi_prime, psi, alpha_dot;
+  double * dyx = dy;
+
+  need_g = (ppw->photon_ie_on == _TRUE_) && (in >= 0) && (in >= ppw->ie.n_src);
+  need_u = (ppw->ur_ie_on == _TRUE_) && (iu >= 0) && (iu >= ppw->ur_ie.n_src);
+
+  if (need_g || need_u) {
+
+    if ((ppw->ie_pc == _TRUE_) && need_u && (ppt->gauge == synchronous)) {
+      /* ndf15 calls the output routine with interpolated y and y' and
+         without a preceding call to perturbations_derivs(tau); the ur
+         sources need the exact y' (for alpha'): call perturbations_derivs */
+      if (ppw->ie_dy_size < ppw->pv->pt_size) {
+        if (ppw->ie_dy_size > 0) free(ppw->ie_dy);
+        class_alloc(ppw->ie_dy, ppw->pv->pt_size * sizeof(double), error_message);
+        ppw->ie_dy_size = ppw->pv->pt_size;
+      }
+      dyx = ppw->ie_dy;
+      class_call(perturbations_derivs(tau, y, dyx, parameters_and_workspace, error_message),
+                 error_message, error_message);
+    }
+    else if (ppw->ie_pc == _TRUE_) {
+      /* ndf15 calls the output routine with interpolated y and without a
+         preceding call to perturbations_derivs(tau): recompute background,
+         thermodynamics and metric at tau, as perturbations_sources does */
+      class_call(background_at_tau(pba, tau, normal_info, inter_closeby, &(ppw->last_index_back), ppw->pvecback),
+                 pba->error_message, error_message);
+      class_call(thermodynamics_at_z(pba, pppaw->pth, 1. / ppw->pvecback[pba->index_bg_a] - 1., inter_closeby,
+                                     &(ppw->last_index_thermo), ppw->pvecback, ppw->pvecthermo),
+                 pppaw->pth->error_message, error_message);
+      class_call(perturbations_einstein(pppaw->ppr, pba, pppaw->pth, ppt, pppaw->index_md, k, tau, y, ppw),
+                 ppt->error_message, error_message);
+    }
+
+    /* photon sources (alpha' of the Einstein equations, as validated for photon_ie) */
+    class_call(perturbations_ie_newtonian_sources(pba, ppt, ppw, k, y, NULL, &delta_g, &theta_b, &phi_prime, &psi),
+               error_message, error_message);
+
+    if (need_g) {
+      class_test(in != ppw->ie.n_src, error_message,
+                 "photon_ie: node %d reached but sources only recorded up to %d (k=%e)", in, ppw->ie.n_src, k);
+      if (in == 0) {
+        class_test(ppw->approx[ppw->index_ap_tca] != (int)tca_on, error_message,
+                   "photon_ie: first IE node outside tight coupling");
+        /* tight-coupling initial values: Pi = F2+G0+G2 = (2+2.5+0.5) s_2 shear_g (as CLASS's TCA source P) */
+        photon_ie_set_initial(&(ppw->ie), ppw->tca_shear_g, 5. * ppw->s_l[2] * ppw->tca_shear_g);
+      }
+      photon_ie_set_source(&(ppw->ie), in, delta_g, theta_b, phi_prime, psi);
+      if (in + 1 < ppw->ie.N)
+        class_call(photon_ie_step(&(ppw->ie), in + 1, error_message),
+                   error_message, error_message);
+    }
+
+    if (need_u) {
+      class_test(iu != ppw->ur_ie.n_src, error_message,
+                 "ur_ie: node %d reached but sources only recorded up to %d (k=%e)", iu, ppw->ur_ie.n_src, k);
+      if (ppt->gauge == synchronous) {
+        /* ur sources with the exact alpha' along the solution */
+        class_call(perturbations_ie_alpha_dot(pppaw, tau, y, dyx, &alpha_dot, error_message),
+                   error_message, error_message);
+        class_call(perturbations_ie_newtonian_sources(pba, ppt, ppw, k, y, &alpha_dot, &delta_g, &theta_b, &phi_prime, &psi),
+                   error_message, error_message);
+      }
+      photon_ie_set_source(&(ppw->ur_ie), iu, 0., 0., phi_prime, psi);
+      if (iu + 1 < ppw->ur_ie.N)
+        class_call(photon_ie_step(&(ppw->ur_ie), iu + 1, error_message),
+                   error_message, error_message);
+    }
+  }
+
+  /* ncdm IE node (after the photon/ur IEs, whose alpha' stencil may reach slightly before tau): the evolver (RK)
+     has just evaluated the derivatives at tau, i.e. the Einstein equations with the ncdm moments closed at tau
+     (also the last call of perturbations_ie_alpha_dot is at tau): commit the node with that metric */
+  if ((ppw->ncdm_ie_on == _TRUE_) && (inn >= 0) && (inn >= ppw->nie.n_known)) {
+    if (ppw->ie_pc == _TRUE_) {
+      /* ndf15: the output comes from the dense output (interpolated y) without a call of the derivatives at tau:
+         evaluate them, which closes the ncdm moments with the metric at tau */
+      if (ppw->ie_dy_size < ppw->pv->pt_size) {
+        if (ppw->ie_dy_size > 0) free(ppw->ie_dy);
+        class_alloc(ppw->ie_dy, ppw->pv->pt_size * sizeof(double), error_message);
+        ppw->ie_dy_size = ppw->pv->pt_size;
+      }
+      class_call(perturbations_derivs(tau, y, ppw->ie_dy, parameters_and_workspace, error_message),
+                 error_message, error_message);
+    }
+    class_test(fabs(ppw->nie.tau_prep - tau) > 1.e-12 * tau, error_message,
+               "ncdm_ie: node %d at tau=%e but the last evaluation was at %e", inn, tau, ppw->nie.tau_prep);
+    class_call(ncdm_ie_commit(&(ppw->nie), inn, ppw->ncdm_ie_m1, ppw->ncdm_ie_m2, error_message), error_message, error_message);
+    /* SSA switches planned at this node (ncdm_ie_ssa_freeze), with the Newtonian metric at tau (derivatives just evaluated at tau) */
+    {
+      int ib, any = _FALSE_;
+      for (ib = 0; ib < ppw->nie.nb; ib++) if (ppw->ncdm_ie_ssa_node[ib] == inn) any = _TRUE_;
+      if (any == _TRUE_) {
+        double dg_, tb_, php_, psi_, alpha_ = 0.;
+        double aH_ = ppw->pvecback[pba->index_bg_a] * ppw->pvecback[pba->index_bg_H];
+        class_call(perturbations_ie_newtonian_sources(pba, ppt, ppw, k, y, NULL, &dg_, &tb_, &php_, &psi_),
+                   error_message, error_message);
+        if (ppt->gauge == synchronous) alpha_ = ppw->pvecmetric[ppw->index_mt_alpha];
+        for (ib = 0; ib < ppw->nie.nb; ib++)
+          if ((ppw->ncdm_ie_ssa_node[ib] == inn) && (ppw->nie.b[ib].ssa < 0))
+            class_call(ncdm_ie_ssa_freeze(&(ppw->nie), ib, inn, aH_, php_, psi_, alpha_, error_message),
+                       error_message, error_message);
+        if (ppt->perturbations_verbose > 3)
+          for (ib = 0; ib < ppw->nie.nb; ib++)
+            if (ppw->ncdm_ie_ssa_node[ib] == inn)
+              printf("ncdm_ssa: k=%e bin=%d q=%e tau*=%e (k tau* = %.1f)\n", k, ib, ppw->nie.b[ib].q, tau, k * tau);
+      }
+    }
+  }
+  if (is >= 0)
+    class_call(perturbations_sources(tau, y, dy, is, parameters_and_workspace, error_message),
+               error_message, error_message);
+
+  return _SUCCESS_;
+}
+
+/**
+ * Step hook handed to evolver_ndf15_hooked in IE mode (paper App. D).
+ *
+ * Inside an ndf15 step, sigma (photon and/or ur) at times beyond the solved IE
+ * nodes is predicted, from a previous attempt of the step or by cubic
+ * extrapolation. Stage 0 (step accepted, before the outputs): record
+ * that sigma at the nodes inside the step. The outputs then record the
+ * sources at these nodes (dense output) and advance the IEs through them.
+ * Stage 1 (after the outputs): if sigma at these nodes changed by more than
+ * photon_ie_pc_tol / ur_ie_pc_tol (relative to max|sigma|) in either IE,
+ * roll both IEs back and ask the evolver to redo the step, now using the new
+ * nodal values; otherwise commit. During tight coupling sigma_g is not used
+ * by the equations and is not checked.
+ */
+int perturbations_photon_ie_step_hook(double t,
+                                      double tnew,
+                                      int stage,
+                                      void * parameters_and_workspace,
+                                      int * redo,
+                                      ErrorMsg error_message) {
+
+  struct perturbations_parameters_and_workspace * pppaw = (struct perturbations_parameters_and_workspace *) parameters_and_workspace;
+  struct precision * ppr = pppaw->ppr;
+  struct perturbations_workspace * ppw = pppaw->ppw;
+  double err_g = 0., err_u = 0.;
+  int bad;
+
+  if (ppw->ie_any_on == _FALSE_)
+    return _SUCCESS_;
+
+  if (stage == 0) {
+    if (ppw->ncdm_ie_on == _TRUE_)
+      ncdm_ie_save(&(ppw->nie));
+    if (ppw->photon_ie_on == _TRUE_)
+      class_call(photon_ie_pc_begin(&(ppw->ie), tnew, error_message), error_message, error_message);
+    if (ppw->ur_ie_on == _TRUE_)
+      class_call(photon_ie_pc_begin(&(ppw->ur_ie), tnew, error_message), error_message, error_message);
+    return _SUCCESS_;
+  }
+
+  *redo = _FALSE_;
+  if ((ppw->photon_ie_on == _TRUE_) && (ppw->approx[ppw->index_ap_tca] == (int)tca_off) && (ppw->g_ssa_on == _FALSE_))
+    photon_ie_pc_end(&(ppw->ie), &err_g);
+  if (ppw->ur_ie_on == _TRUE_)
+    photon_ie_pc_end(&(ppw->ur_ie), &err_u);
+  bad = (err_g > ppr->photon_ie_pc_tol) || (err_u > ppr->ur_ie_pc_tol);
+
+  if (bad) {
+    if (ppw->ie_n_corr < ppr->photon_ie_pc_max_corr) {
+      if (ppw->photon_ie_on == _TRUE_) {
+        photon_ie_rollback(&(ppw->ie));
+        if (err_g > ppr->photon_ie_pc_tol) ppw->ie.pc_redo++;
+      }
+      if (ppw->ur_ie_on == _TRUE_) {
+        photon_ie_rollback(&(ppw->ur_ie));
+        if (err_u > ppr->ur_ie_pc_tol) ppw->ur_ie.pc_redo++;
+      }
+      if (ppw->ncdm_ie_on == _TRUE_)
+        ncdm_ie_restore(&(ppw->nie));
+      ppw->ie_n_corr++;
+      *redo = _TRUE_;
+      return _SUCCESS_;
+    }
+    if ((ppw->photon_ie_on == _TRUE_) && (err_g > ppr->photon_ie_pc_tol)) ppw->ie.pc_forced++;
+    if ((ppw->ur_ie_on == _TRUE_) && (err_u > ppr->ur_ie_pc_tol)) ppw->ur_ie.pc_forced++;
+  }
+  ppw->ie_n_corr = 0;
+  if (ppw->photon_ie_on == _TRUE_) {
+    ppw->ie.pc_steps++;
+    photon_ie_commit(&(ppw->ie));
+  }
+  if (ppw->ur_ie_on == _TRUE_) {
+    ppw->ur_ie.pc_steps++;
+    photon_ie_commit(&(ppw->ur_ie));
+  }
+  return _SUCCESS_;
 }

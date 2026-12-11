@@ -1,9 +1,13 @@
+/* Modified in 2026 for CLASSIER v2 by Nanoom Lee, Marc Kamionkowski */
 /** @file perturbations.h Documented includes for perturbation module */
 
 #ifndef __PERTURBATIONS__
 #define __PERTURBATIONS__
 
 #include "thermodynamics.h"
+
+#include "photon_ie.h"
+#include "ncdm_ie.h"
 
 #define _scalars_ ((ppt->has_scalars == _TRUE_) && (index_md == ppt->index_md_scalars))
 #define _vectors_ ((ppt->has_vectors == _TRUE_) && (index_md == ppt->index_md_vectors))
@@ -146,6 +150,15 @@ struct perturbations
   /* perturbed recombination */
   /** Do we want to consider perturbed temperature and ionization fraction? */
   short has_perturbed_recombination;
+  /** Do we replace the scalar photon hierarchy (after tight coupling) by the integral equations of Kamionkowski (2021)? */
+  short has_photon_ie;
+  short has_ur_ie;     /**< integral equation for the massless-neutrino (ur) shear (scalars), replaces the ur hierarchy beyond theta_ur */
+  short has_ncdm_ie;   /**< integral equations for the ncdm moments (scalars, flat; ncdm_ie.h): no ncdm hierarchy for k > ncdm_ie_k_hier, newest interval closed by ncdm_ie_npass local iterations with the Einstein equations */
+  /* photon IE: optical depth from tau to today, K(tau), tabulated on the thermodynamics tau sampling (increasing tau) */
+  int photon_ie_K_size;
+  double * photon_ie_K_tau;
+  double * photon_ie_K;
+  double * photon_ie_K_dkappa;
   /** Neutrino contribution to tensors */
   enum tensor_methods tensor_method;  /**< way to treat neutrinos in tensor perturbations (neglect, approximate as massless, take exact equations) */
   enum vector_methods vector_method;  /**< way to treat neutrinos in vector perturbations (approximate as massless, take exact equations) */
@@ -667,6 +680,60 @@ struct perturbations_workspace
   double vector_source_pi;	/**< first stress-energy source term in Einstein's vector equations (the second one, v, is not used in this version of the code) */
 
   double tca_shear_g;  /**< photon shear in tight-coupling approximation */
+
+  /* photon integral equations (has_photon_ie) */
+  short has_ncdm_psi_evolution; /**< ncdm multipoles are in the ODE vector (_FALSE_: ncdm integral equations for this k) */
+  short photon_ie_on;          /**< IE workspace active for this k (scalars) */
+  struct photon_ie_soe ie_soe; /**< SOE exponents/weights for this k */
+  struct photon_ie ie;         /**< IE nodes, sources and solution for this k */
+  double ie_shear_g;           /**< sigma_g from the IE at the current tau (TCA off) */
+  double ie_Pi;                /**< Pi = F2+G0+G2 from the IE at the current tau (TCA off) */
+  double ie_tau_s;             /**< end of TCA for this k (IE takes over) */
+  int ie_merged_size;          /**< size of the merged (sources + IE nodes) sampling */
+  double * ie_merged_tau;      /**< merged sampling passed to the evolver */
+  int * ie_merged_src;         /**< index in the source sampling, or -1 */
+  int * ie_merged_node;        /**< index of the IE node, or -1 */
+  short ie_pc;                 /**< evolver steps past the IE nodes (ndf15): a step is redone if the IE variables at its nodes change (paper App. D) */
+  int ie_n_corr;               /**< corrections (redos) of the current evolver step */
+  double ie_wtime;             /**< wall-clock time at the IE setup (verbose statistics) */
+  /* massless-neutrino integral equation (has_ur_ie) */
+  short ur_ie_on;              /**< ur IE workspace active for this k (scalars) */
+  short ie_any_on;             /**< photon_ie_on, ur_ie_on or ncdm_ie_on */
+  struct photon_ie_soe ur_ie_soe; /**< SOE data for the ur IE */
+  struct photon_ie ur_ie;      /**< ur IE nodes, sources and solution (collisionless mode) */
+  double ie_shear_ur;          /**< sigma_ur from the IE at the current tau */
+  double ur_ssa_tau;           /**< ur SSA switch time tau* for this k (< 0: no SSA) */
+  short ur_ssa_on;             /**< _TRUE_ after tau*: delta_ur, theta_ur, shear_ur from the SSA (ODE values unused) */
+  double ur_ssa_delta, ur_ssa_theta; /**< SSA delta_ur, theta_ur in the gauge of the run (shear in ie_shear_ur) */
+  double ur_ssa_phip, ur_ssa_psi, ur_ssa_alpha; /**< Newtonian phi', psi (and synchronous alpha) of the last evaluation of the Einstein equations (guess for the next call) */
+  double g_ssa_tau;            /**< photon SSA switch time tau* for this k (< 0: no SSA) */
+  short g_qsa;                 /**< _TRUE_: the photon switch at g_ssa_tau is the quasi-steady-state approximation (photon_ie_qsa), not the SSA */
+  short g_ssa_on;              /**< _TRUE_ after tau*: delta_g, theta_g, shear_g, Pi from the SSA (ODE values unused) */
+  double g_ssa_delta, g_ssa_theta; /**< SSA delta_g, theta_g in the gauge of the run (shear, Pi in ie_shear_g, ie_Pi) */
+  double g_ssa_G[3];           /**< SSA polarization moments G_0..2 (output only) */
+  double g_ssa_phip, g_ssa_psi, g_ssa_alpha; /**< Newtonian phi', psi (and synchronous alpha) of the last evaluation of the Einstein equations */
+  double ur_ssa_delta_f, ur_ssa_theta_f, ur_ssa_shear_f; /**< full SSA values (CMB sources, output); ur_ssa_delta etc. are the windowed values seen by the ODEs */
+  double g_ssa_delta_f, g_ssa_theta_f, g_ssa_shear_f; /**< full photon SSA values (CMB sources, output) */
+  double ur_ssa_w, g_ssa_w;     /**< current window weights w(X) of the oscillating part (Y_early + boundary terms) */
+  double g_ssa_Ks;             /**< optical depth K(tau*) */
+  int g_ssa_last;              /**< closeby index for K(tau) */
+  double ur_ie_ini[4];         /**< F_0 = delta_ur, F_1 = 4 theta_ur/(3k) (Newtonian gauge), F_2 = 2 shear_ur, F_3 at tau_ini */
+  int * ie_merged_node_ur;     /**< index of the ur IE node in the merged sampling, or -1 */
+  /* massive-neutrino integral equations (has_ncdm_ie) */
+  short ncdm_ie_on;            /**< ncdm IE workspace active for this k (scalars) */
+  short ie_rk;                 /**< RK evolver for this k (evolver = rk, or the low-k ncdm hierarchy of an ncdm_ie run) */
+  short ncdm_ie_k;             /**< ncdm IE used for this k (has_ncdm_ie, scalars, k > ncdm_ie_k_hier); else the ncdm hierarchy */
+  struct ncdm_ie nie;          /**< ncdm IE nodes, sources and history */
+  int * ie_merged_node_ncdm;   /**< index of the ncdm IE node in the merged sampling, or -1 */
+  double ncdm_ie_ini[4];       /**< delta_ur, theta_ur, shear_ur, l3_ur at tau_ini (gauge of the run) for the ncdm initial conditions */
+  double ncdm_ie_m1, ncdm_ie_m2; /**< metric of the last local iteration: (eta', h') synchronous, (phi', psi) Newtonian */
+  double * ncdm_ie_Psi;        /**< Psi_0..2 of all bins at the current tau [3*ib+l] */
+  int ncdm_ie_nS;              /**< 4 N_ncdm: (rho delta, (rho+p) theta, (rho+p) shear, delta p) per species, before the factor 4 pi / a^4 */
+  double * ncdm_ie_Slast;      /**< [nS] sums of the last evaluation */
+  int * ncdm_ie_ssa_node;      /**< [bin] node of the SSA switch planned for this k (-1: none) */
+  double ncdm_ssa_phip, ncdm_ssa_psi, ncdm_ssa_alpha; /**< Newtonian phi', psi and alpha of the last evaluation of the Einstein equations (ncdm SSA) */
+  double * ie_dy;              /**< workspace for y' at IE nodes (ndf15, synchronous gauge) */
+  int ie_dy_size;              /**< allocated size of ie_dy */
   double tca_slip;     /**< photon-baryon slip in tight-coupling approximation */
 
   double tca_T2_vector;   /**< photon quadrupole in tight-coupling approximation for vector modes */
@@ -1095,6 +1162,104 @@ extern "C" {
                             void * parameters_and_workspace,
                             ErrorMsg error_message
                             );
+
+  int perturbations_photon_ie_K_table(struct thermodynamics * pth,
+                                      struct perturbations * ppt);
+
+  int perturbations_photon_ie_setup(struct precision * ppr,
+                                    struct background * pba,
+                                    struct thermodynamics * pth,
+                                    struct perturbations * ppt,
+                                    double k,
+                                    struct perturbations_workspace * ppw,
+                                    int interval_number,
+                                    double * interval_limit,
+                                    int ** interval_approx,
+                                    double * tau_sampling,
+                                    int tau_size);
+
+  int perturbations_photon_ie_free(struct perturbations_workspace * ppw);
+
+  int perturbations_solve_free_ie(
+                                  struct perturbations * ppt,
+                                  int * interval_number_of,
+                                  double * interval_limit,
+                                  int ** interval_approx,
+                                  int interval_number,
+                                  struct perturbations_workspace * ppw
+                                  );
+
+  int perturbations_ie_newtonian_sources(struct background * pba,
+                                         struct perturbations * ppt,
+                                         struct perturbations_workspace * ppw,
+                                         double k,
+                                         double * y,
+                                         double * alpha_dot,
+                                         double * delta_g,
+                                         double * theta_b,
+                                         double * phi_prime,
+                                         double * psi);
+
+  int perturbations_ie_alpha_dot(struct perturbations_parameters_and_workspace * pppaw,
+                                 double tau,
+                                 double * y,
+                                 double * dy,
+                                 double * alpha_dot,
+                                 ErrorMsg error_message);
+
+  int perturbations_ur_ssa_values(struct background * pba,
+                                  struct perturbations * ppt,
+                                  struct perturbations_workspace * ppw,
+                                  double k,
+                                  double * F);
+
+  int perturbations_photon_ssa_values(struct background * pba,
+                                      struct thermodynamics * pth,
+                                      struct perturbations * ppt,
+                                      struct perturbations_workspace * ppw,
+                                      double k,
+                                      double * y,
+                                      double * F);
+
+  int perturbations_photon_ssa_sources(struct background * pba,
+                                       struct thermodynamics * pth,
+                                       struct perturbations_workspace * ppw,
+                                       double k,
+                                       double theta_b_N,
+                                       double delta_b,
+                                       double phip,
+                                       double psi,
+                                       double * s);
+
+  int perturbations_photon_ssa_start(struct perturbations_parameters_and_workspace * pppaw,
+                                     double tau,
+                                     ErrorMsg error_message);
+
+  int perturbations_ur_ssa_start(struct perturbations_parameters_and_workspace * pppaw,
+                                 double tau,
+                                 ErrorMsg error_message);
+
+  int perturbations_ur_ie_start(struct perturbations_parameters_and_workspace * pppaw,
+                                double tau,
+                                ErrorMsg error_message);
+
+  int perturbations_ncdm_ie_start(struct perturbations_parameters_and_workspace * pppaw,
+                                  double tau,
+                                  ErrorMsg error_message);
+
+  int perturbations_photon_ie_output(double tau,
+                                     double * y,
+                                     double * dy,
+                                     int index_x,
+                                     void * parameters_and_workspace,
+                                     ErrorMsg error_message);
+
+  int perturbations_photon_ie_step_hook(double t,
+                                        double tnew,
+                                        int stage,
+                                        void * parameters_and_workspace,
+                                        int * redo,
+                                        ErrorMsg error_message);
 
   int perturbations_print_variables(
                                     double tau,

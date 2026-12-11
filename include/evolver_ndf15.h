@@ -1,3 +1,4 @@
+/* Modified in 2026 for CLASSIER v2 by Nanoom Lee, Marc Kamionkowski */
 #ifndef __EVO__
 #define __EVO__
 #include "common.h"
@@ -114,6 +115,38 @@ int evolver_ndf15(
 		ErrorMsg error_message),
 	int (*print_variables)(double x, double y[], double dy[], void *parameters_and_workspace,
 		ErrorMsg error_message),
+	ErrorMsg error_message);
+
+/* CLASSIER v2: same as evolver_ndf15, plus an optional step hook used by the
+   integral equations (paper App. D). After each accepted step
+   the evolver calls step_hook(t, tnew, 0, ...) before the output calls for
+   that step and step_hook(t, tnew, 1, ..., &redo) after them; if redo is set,
+   the step is discarded (all integrator state restored to the beginning of the
+   step) and attempted again. step_hook = NULL gives evolver_ndf15. */
+int evolver_ndf15_hooked(
+	int (*derivs)(double x,double * y,double * dy,
+		void * parameters_and_workspace, ErrorMsg error_message),
+	double x_ini,
+	double x_final,
+	double * y_inout,
+ 	int * used_in_output,
+	int neq,
+	void * parameters_and_workspace_for_derivs,
+	double rtol,
+	double minimum_variation,
+	int (*timescale_and_approximation)(double x,
+					   void * parameters_and_workspace,
+					   double * timescales,
+					   ErrorMsg error_message),
+	double timestep_over_timescale,
+	double * t_vec,
+	int t_res,
+	int (*output)(double x,double y[],double dy[],int index_x,void * parameters_and_workspace,
+		ErrorMsg error_message),
+	int (*print_variables)(double x, double y[], double dy[], void *parameters_and_workspace,
+		ErrorMsg error_message),
+	int (*step_hook)(double t, double tnew, int stage, void * parameters_and_workspace,
+		int * redo, ErrorMsg error_message),
 	ErrorMsg error_message);
 
 

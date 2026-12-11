@@ -1,3 +1,4 @@
+/* Modified in 2026 for CLASSIER v2 by Nanoom Lee, Marc Kamionkowski */
 #include "macros_precision.h"
 
 /*
@@ -270,6 +271,58 @@ class_precision_parameter(start_large_k_at_tau_h_over_tau_k,double,0.07)  /**< l
 
 class_precision_parameter(start_vectors_at_omega_tau,double,0.01) /**< value of omega*tau which gives an upper value for the starting tau when integrating vector modes. Decrease to start earlier in time*/
 class_precision_parameter(start_isocurvature_at_omega_tau,double,0.01) /**< value of omega*tau which gives an upper value for the starting tau when integrating non-adiabatic scalar modes (cdi, bi, nid, niv), whose initial conditions are series in omega*tau. Decrease to start earlier in time*/
+// CLASSIER v2: integral equations (IEs) for photons (photon_ie), massless neutrinos (ur_ie) and massive neutrinos (ncdm_ie)
+// (in these comments kappa' is the opacity, the paper's kappa-dot; primes on kappa, phi, psi are d/dtau, as in photon_ie.h)
+// photon IE
+class_precision_parameter(photon_ie_c_k,double,0.3)            /**< photon IE node spacing <= photon_ie_c_k / k */
+class_precision_parameter(photon_ie_c_t,double,0.002)          /**< photon IE node spacing <= photon_ie_c_t * tau before tau_late */
+class_precision_parameter(photon_ie_c_t_late,double,0.006)     /**< photon IE node spacing <= photon_ie_c_t_late * tau after photon_ie_c_t_ramp * tau_late */
+class_precision_parameter(photon_ie_tau_late_over_tau_rec,double,3.)  /**< tau_late in units of tau_rec */
+class_precision_parameter(photon_ie_c_t_ramp,double,2.)        /**< c_t goes from photon_ie_c_t to photon_ie_c_t_late (ln c_t linear in ln tau) between tau_late and this times tau_late */
+class_precision_parameter(photon_ie_c_t_lowk_factor,double,2.) /**< for k < photon_ie_k_lowk, photon_ie_c_t is multiplied by this factor */
+class_precision_parameter(photon_ie_k_lowk,double,0.03)        /**< wavenumber (1/Mpc) below which photon_ie_c_t_lowk_factor applies */
+class_precision_parameter(photon_ie_x0,double,3.)              /**< split between recent and distant past, x = k (tau - tau'); also used by ur_ie */
+class_precision_parameter(photon_ie_soe_ds,double,0.5)         /**< sum of exponentials (distant past): quadrature step in the logarithm of the exponent; also used by ur_ie */
+class_precision_parameter(photon_ie_soe_eps,double,1.e-4)      /**< sum of exponentials: tolerance that sets the range of exponents; also used by ur_ie */
+class_precision_parameter(photon_ie_dkappa_start,double,40.)   /**< the photon IE history starts this optical depth before the end of tight coupling */
+class_precision_parameter(photon_ie_dkappa_max,double,40.)     /**< recent-past nodes more than this optical depth in the past are dropped (weight e^-40) */
+class_precision_parameter(photon_ie_quad_order,int,3)          /**< photon IE weights: 3 = cubic weights (the rest of the integrand cubic in tau, integrated against the visibility function kappa' e^-kappa, paper App. B 1); 1 = linear weights of Kamionkowski 2021 (integrand linear in kappa; no SSA) */
+class_precision_parameter(photon_ie_endpoint_corr,int,1)       /**< photon_ie_quad_order = 1 only: 1 = Euler-Maclaurin correction h^2 k^2 psi/45 of the metric term at the upper end */
+class_precision_parameter(photon_ie_kw3_dK_sub,double,0.25)    /**< cubic weights: 8-point Gauss-Legendre on sub-intervals with Delta kappa <= this */
+class_precision_parameter(photon_ie_pc_tol,double,1.e-5)       /**< ndf15: a step is redone if sigma_g at its nodes changed by more than this (relative to max|sigma_g|) */
+class_precision_parameter(photon_ie_pc_max_corr,int,6)         /**< ndf15: maximum number of redos of one step */
+// massless-neutrino IE (x0 and sum of exponentials as for photons)
+class_precision_parameter(ur_ie_c_k,double,0.2)                /**< ur IE node spacing <= ur_ie_c_k / k */
+class_precision_parameter(ur_ie_c_t,double,0.02)               /**< ur IE node spacing <= ur_ie_c_t * tau */
+class_precision_parameter(ur_ie_pc_tol,double,1.e-5)           /**< ndf15: a step is redone if sigma_ur at its nodes changed by more than this (relative to max|sigma_ur|) */
+// small-scale approximations (SSA) of the photon and massless-neutrino IEs, photon quasi-steady-state approximation (QSA)
+class_precision_parameter(photon_ie_ssa,int,1)                 /**< 1: photon SSA: after tau*, delta_g, theta_g, shear_g = Y_early + Y_late (boundary terms at tau*, local terms at tau), Pi = F_2 + Pi_early; no photon nodes or photon ODEs beyond tau* */
+class_precision_parameter(photon_ie_ssa_ktau,double,45.)       /**< photon SSA switch: k tau* >= this ... */
+class_precision_parameter(photon_ie_ssa_tau_c_over_tau,double,5.) /**< ... and 1/(kappa' tau*) >= this */
+class_precision_parameter(ur_ie_ssa,int,1)                     /**< 1: ur SSA: after tau*, delta_ur, theta_ur, shear_ur = Y_early + Y_late (boundary terms at tau*, local terms at tau); no ur nodes or ur ODEs beyond tau* */
+class_precision_parameter(ur_ie_ssa_ktau,double,60.)           /**< ur SSA switch: k tau* >= this */
+class_precision_parameter(ie_ssa_window_x1,double,50.)         /**< SSA window (photons and ur): the ODEs see the local terms + w(X) x the oscillating part (Y_early + boundary terms), X = k(tau - tau*), w = 1 for X <= x1, ... */
+class_precision_parameter(ie_ssa_window_x2,double,150.)        /**< ... cos^2 ramp to 0 at X = x2 (x2 <= 0: no window). The CMB sources and outputs always use the full SSA values */
+class_precision_parameter(photon_ie_qsa,int,1)                 /**< 1: photon QSA for k > photon_ie_qsa_k_min: once e^{-(k/k_D)^2} <= photon_ie_qsa_epsilon, (k/k_D)^2 = k^2 int dtau [R^2/(1+R) + 16/15] / (6 (1+R) kappa'), the photons follow the driven state (Newtonian gauge) theta_g = 3 phi', delta_g = -4 psi - 4 kappa' (theta_b - theta_g)/k^2, shear_g = Pi = G_l = 0, without history. The photons switch at the earlier of the QSA and SSA times */
+class_precision_parameter(photon_ie_qsa_epsilon,double,1.e-6)  /**< QSA switch: e^{-(k/k_D)^2} <= this */
+class_precision_parameter(photon_ie_qsa_k_min,double,1.)       /**< QSA only for k > this (1/Mpc) */
+// massive-neutrino IE
+class_precision_parameter(ncdm_ie_c_t,double,0.08)             /**< ncdm IE node spacing = ncdm_ie_c_t * tau before k tau = ncdm_ie_ktau_late */
+class_precision_parameter(ncdm_ie_c_t_late,double,0.04)        /**< ncdm IE node spacing = ncdm_ie_c_t_late * tau after k tau = ncdm_ie_ktau_late */
+class_precision_parameter(ncdm_ie_ktau_late,double,30.)        /**< k tau of the change of spacing (0: ncdm_ie_c_t throughout) */
+class_precision_parameter(ncdm_ie_x0,double,3.)                /**< split between recent and distant past, x = k Delta chi */
+class_precision_parameter(ncdm_ie_xT,double,5.)                /**< the Taylor expansion of the kernels is used to x_T; evaluations more than x_T - x0 beyond the last node sum the recent past directly */
+class_precision_parameter(ncdm_ie_soe_ds,double,0.5)           /**< sum of exponentials (distant past): quadrature step in the logarithm of the exponent */
+class_precision_parameter(ncdm_ie_soe_eps,double,1.e-4)        /**< sum of exponentials: tolerance that sets the range of exponents */
+class_precision_parameter(ncdm_ie_npass,int,3)                 /**< local iterations [ncdm moments -> Einstein equations] per evaluation (the newest interval depends on the metric) */
+class_precision_parameter(ncdm_ie_k_hier,double,0.05)          /**< for k <= this (1/Mpc) the ncdm use the Boltzmann hierarchy to ncdm_ie_l_max_hier (no fluid approximation, RK) instead of the IE */
+class_precision_parameter(ncdm_ie_l_max_hier,int,17)           /**< l_max of that hierarchy */
+class_precision_parameter(ncdm_ie_ssa,int,1)                   /**< 1: ncdm SSA: each momentum bin switches at the first node from which aH eps/(k q) <= ncdm_ie_ssa_s and k tau >= ncdm_ie_ssa_ktau until today (Psi_early + Psi_late) */
+class_precision_parameter(ncdm_ie_ssa_s,double,0.01)           /**< ncdm SSA switch: aH eps/(k q) <= this ... */
+class_precision_parameter(ncdm_ie_ssa_ktau,double,200.)        /**< ... and k tau* >= this */
+// diagnostics
+class_precision_parameter(perturbations_print_mode_times,int,0) /**< 1: print the wall time of each k mode */
+
 
 /**
  * when to switch off tight-coupling approximation: first condition:

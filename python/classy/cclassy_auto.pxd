@@ -627,6 +627,13 @@ cdef extern from 'class.h':
         short has_iso_v
         short has_oct_v
         short has_perturbed_recombination
+        short has_photon_ie
+        short has_ur_ie
+        short has_ncdm_ie
+        int photon_ie_K_size
+        double * photon_ie_K_tau
+        double * photon_ie_K
+        double * photon_ie_K_dkappa
         int tensor_method
         int vector_method
         short evolve_tensor_ur
@@ -1376,6 +1383,50 @@ cdef extern from 'class.h':
         double start_large_k_at_tau_h_over_tau_k
         double start_vectors_at_omega_tau
         double start_isocurvature_at_omega_tau
+        double photon_ie_c_k
+        double photon_ie_c_t
+        double photon_ie_c_t_late
+        double photon_ie_tau_late_over_tau_rec
+        double photon_ie_c_t_ramp
+        double photon_ie_c_t_lowk_factor
+        double photon_ie_k_lowk
+        double photon_ie_x0
+        double photon_ie_soe_ds
+        double photon_ie_soe_eps
+        double photon_ie_dkappa_start
+        double photon_ie_dkappa_max
+        int photon_ie_quad_order
+        int photon_ie_endpoint_corr
+        double photon_ie_kw3_dK_sub
+        double photon_ie_pc_tol
+        int photon_ie_pc_max_corr
+        double ur_ie_c_k
+        double ur_ie_c_t
+        double ur_ie_pc_tol
+        int photon_ie_ssa
+        double photon_ie_ssa_ktau
+        double photon_ie_ssa_tau_c_over_tau
+        int ur_ie_ssa
+        double ur_ie_ssa_ktau
+        double ie_ssa_window_x1
+        double ie_ssa_window_x2
+        int photon_ie_qsa
+        double photon_ie_qsa_epsilon
+        double photon_ie_qsa_k_min
+        double ncdm_ie_c_t
+        double ncdm_ie_c_t_late
+        double ncdm_ie_ktau_late
+        double ncdm_ie_x0
+        double ncdm_ie_xT
+        double ncdm_ie_soe_ds
+        double ncdm_ie_soe_eps
+        int ncdm_ie_npass
+        double ncdm_ie_k_hier
+        int ncdm_ie_l_max_hier
+        int ncdm_ie_ssa
+        double ncdm_ie_ssa_s
+        double ncdm_ie_ssa_ktau
+        int perturbations_print_mode_times
         double tight_coupling_trigger_tau_c_over_tau_h
         double tight_coupling_trigger_tau_c_over_tau_k
         double tight_coupling_trigger_tau_c_over_tau_h_ten

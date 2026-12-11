@@ -1861,6 +1861,18 @@ cdef class Pt:
     def has_perturbed_recombination(self):
         return self._internal_struct.has_perturbed_recombination
     @property
+    def has_photon_ie(self):
+        return self._internal_struct.has_photon_ie
+    @property
+    def has_ur_ie(self):
+        return self._internal_struct.has_ur_ie
+    @property
+    def has_ncdm_ie(self):
+        return self._internal_struct.has_ncdm_ie
+    @property
+    def photon_ie_K_size(self):
+        return self._internal_struct.photon_ie_K_size
+    @property
     def tensor_method(self):
         return self._internal_struct.tensor_method
     @property
@@ -4700,6 +4712,138 @@ cdef class Pr:
     @property
     def start_isocurvature_at_omega_tau(self):
         return self._internal_struct.start_isocurvature_at_omega_tau
+    @property
+    def photon_ie_c_k(self):
+        return self._internal_struct.photon_ie_c_k
+    @property
+    def photon_ie_c_t(self):
+        return self._internal_struct.photon_ie_c_t
+    @property
+    def photon_ie_c_t_late(self):
+        return self._internal_struct.photon_ie_c_t_late
+    @property
+    def photon_ie_tau_late_over_tau_rec(self):
+        return self._internal_struct.photon_ie_tau_late_over_tau_rec
+    @property
+    def photon_ie_c_t_ramp(self):
+        return self._internal_struct.photon_ie_c_t_ramp
+    @property
+    def photon_ie_c_t_lowk_factor(self):
+        return self._internal_struct.photon_ie_c_t_lowk_factor
+    @property
+    def photon_ie_k_lowk(self):
+        return self._internal_struct.photon_ie_k_lowk
+    @property
+    def photon_ie_x0(self):
+        return self._internal_struct.photon_ie_x0
+    @property
+    def photon_ie_soe_ds(self):
+        return self._internal_struct.photon_ie_soe_ds
+    @property
+    def photon_ie_soe_eps(self):
+        return self._internal_struct.photon_ie_soe_eps
+    @property
+    def photon_ie_dkappa_start(self):
+        return self._internal_struct.photon_ie_dkappa_start
+    @property
+    def photon_ie_dkappa_max(self):
+        return self._internal_struct.photon_ie_dkappa_max
+    @property
+    def photon_ie_quad_order(self):
+        return self._internal_struct.photon_ie_quad_order
+    @property
+    def photon_ie_endpoint_corr(self):
+        return self._internal_struct.photon_ie_endpoint_corr
+    @property
+    def photon_ie_kw3_dK_sub(self):
+        return self._internal_struct.photon_ie_kw3_dK_sub
+    @property
+    def photon_ie_pc_tol(self):
+        return self._internal_struct.photon_ie_pc_tol
+    @property
+    def photon_ie_pc_max_corr(self):
+        return self._internal_struct.photon_ie_pc_max_corr
+    @property
+    def ur_ie_c_k(self):
+        return self._internal_struct.ur_ie_c_k
+    @property
+    def ur_ie_c_t(self):
+        return self._internal_struct.ur_ie_c_t
+    @property
+    def ur_ie_pc_tol(self):
+        return self._internal_struct.ur_ie_pc_tol
+    @property
+    def photon_ie_ssa(self):
+        return self._internal_struct.photon_ie_ssa
+    @property
+    def photon_ie_ssa_ktau(self):
+        return self._internal_struct.photon_ie_ssa_ktau
+    @property
+    def photon_ie_ssa_tau_c_over_tau(self):
+        return self._internal_struct.photon_ie_ssa_tau_c_over_tau
+    @property
+    def ur_ie_ssa(self):
+        return self._internal_struct.ur_ie_ssa
+    @property
+    def ur_ie_ssa_ktau(self):
+        return self._internal_struct.ur_ie_ssa_ktau
+    @property
+    def ie_ssa_window_x1(self):
+        return self._internal_struct.ie_ssa_window_x1
+    @property
+    def ie_ssa_window_x2(self):
+        return self._internal_struct.ie_ssa_window_x2
+    @property
+    def photon_ie_qsa(self):
+        return self._internal_struct.photon_ie_qsa
+    @property
+    def photon_ie_qsa_epsilon(self):
+        return self._internal_struct.photon_ie_qsa_epsilon
+    @property
+    def photon_ie_qsa_k_min(self):
+        return self._internal_struct.photon_ie_qsa_k_min
+    @property
+    def ncdm_ie_c_t(self):
+        return self._internal_struct.ncdm_ie_c_t
+    @property
+    def ncdm_ie_c_t_late(self):
+        return self._internal_struct.ncdm_ie_c_t_late
+    @property
+    def ncdm_ie_ktau_late(self):
+        return self._internal_struct.ncdm_ie_ktau_late
+    @property
+    def ncdm_ie_x0(self):
+        return self._internal_struct.ncdm_ie_x0
+    @property
+    def ncdm_ie_xT(self):
+        return self._internal_struct.ncdm_ie_xT
+    @property
+    def ncdm_ie_soe_ds(self):
+        return self._internal_struct.ncdm_ie_soe_ds
+    @property
+    def ncdm_ie_soe_eps(self):
+        return self._internal_struct.ncdm_ie_soe_eps
+    @property
+    def ncdm_ie_npass(self):
+        return self._internal_struct.ncdm_ie_npass
+    @property
+    def ncdm_ie_k_hier(self):
+        return self._internal_struct.ncdm_ie_k_hier
+    @property
+    def ncdm_ie_l_max_hier(self):
+        return self._internal_struct.ncdm_ie_l_max_hier
+    @property
+    def ncdm_ie_ssa(self):
+        return self._internal_struct.ncdm_ie_ssa
+    @property
+    def ncdm_ie_ssa_s(self):
+        return self._internal_struct.ncdm_ie_ssa_s
+    @property
+    def ncdm_ie_ssa_ktau(self):
+        return self._internal_struct.ncdm_ie_ssa_ktau
+    @property
+    def perturbations_print_mode_times(self):
+        return self._internal_struct.perturbations_print_mode_times
     @property
     def tight_coupling_trigger_tau_c_over_tau_h(self):
         return self._internal_struct.tight_coupling_trigger_tau_c_over_tau_h

@@ -1,3 +1,4 @@
+/* Modified in 2026 for CLASSIER v2 by Nanoom Lee, Marc Kamionkowski */
 /****************************************/
 /* Stiff ODE evolver for CLASS                    */
 /* 19/11 2010                                     */
@@ -67,6 +68,7 @@ int evolver_ndf15_free(void * buffer, struct jacobian * jac, struct numjac_works
   return _SUCCESS_;
 }
 
+/** CLASS's evolver_ndf15, now evolver_ndf15_hooked without a step hook (unchanged behaviour) */
 int evolver_ndf15(
           int (*derivs)(double x,double * y,double * dy,
                 void * parameters_and_workspace, ErrorMsg error_message),
@@ -89,6 +91,40 @@ int evolver_ndf15(
                 ErrorMsg error_message),
           int (*print_variables)(double x, double y[], double dy[], void *parameters_and_workspace,
                      ErrorMsg error_message),
+          ErrorMsg error_message){
+  return evolver_ndf15_hooked(derivs,x_ini,x_final,y_inout,used_in_output,neq,
+                              parameters_and_workspace_for_derivs,rtol,minimum_variation,
+                              timescale_and_approximation,timestep_over_timescale,t_vec,tres,
+                              output,print_variables,NULL,error_message);
+}
+
+/** CLASSIER v2 (paper App. D): evolver_ndf15 with an optional step hook. After each accepted step the evolver calls
+    step_hook(t, tnew, 0, ...) before the output calls of that step and step_hook(t, tnew, 1, ..., &redo) after them.
+    If redo is set, the integrator state is restored to the beginning of the step and the step is attempted again */
+int evolver_ndf15_hooked(
+          int (*derivs)(double x,double * y,double * dy,
+                void * parameters_and_workspace, ErrorMsg error_message),
+          double x_ini,
+          double x_final,
+          double * y_inout,
+          int * used_in_output,
+          int neq,
+          void * parameters_and_workspace_for_derivs,
+          double rtol,
+          double minimum_variation,
+          int (*timescale_and_approximation)(double x,
+                             void * parameters_and_workspace,
+                             double * timescales,
+                             ErrorMsg error_message),
+          double timestep_over_timescale,
+          double * t_vec,
+          int tres,
+          int (*output)(double x,double y[],double dy[],int index_x,void * parameters_and_workspace,
+                ErrorMsg error_message),
+          int (*print_variables)(double x, double y[], double dy[], void *parameters_and_workspace,
+                     ErrorMsg error_message),
+          int (*step_hook)(double t, double tnew, int stage, void * parameters_and_workspace,
+                     int * redo, ErrorMsg error_message),
           ErrorMsg error_message){
 
   /* Constants: */
@@ -120,6 +156,12 @@ int evolver_ndf15(
   int verbose=0;
   int funcreturn;
 
+  /* step_hook (IE step redone, paper App. D): snapshot of the integrator state */
+  double * sv_dif = NULL;
+  double sv_absh=0., sv_abshlast=0., sv_hinvGak=0., sv_rate=0., sv_oldnrm=0.;
+  int sv_k=0, sv_klast=0, sv_nconhk=0, sv_done=0, sv_at_hmin=0, sv_havrate=0, sv_next=0;
+  int redo = _FALSE_;
+
   /** Allocate memory . */
 
   void * buffer;
@@ -129,7 +171,8 @@ int evolver_ndf15(
     15*neqp*sizeof(double)
     +neqp*sizeof(int)
     +neqp*sizeof(double*)
-    +(7*neq+1)*sizeof(double);
+    +(7*neq+1)*sizeof(double)
+    +((step_hook != NULL) ? (7*neq+1)*sizeof(double) : 0); /* step_hook: snapshot sv_dif of dif[1] */
 
   class_alloc(buffer,
           buffer_size,
@@ -157,6 +200,8 @@ int evolver_ndf15(
   dif[1]   =(double*)(dif+neqp);
   for(j=2;j<=neq;j++) dif[j] = dif[j-1]+7; /* Set row pointers... */
   dif[0] = NULL;
+  if (step_hook != NULL)
+    sv_dif = dif[1]+(7*neq+1); /* in buffer, so that every error return frees it */
   /* for (ii=0;ii<(7*neq+1);ii++) dif[1][ii]=0.; */
   for (j=1; j<=neq; j++) {
     for (ii=1;ii<=7;ii++) {
@@ -313,6 +358,12 @@ int evolver_ndf15(
   done = _FALSE_;
   at_hmin = _FALSE_;
   while (done==_FALSE_){
+    if (step_hook != NULL) {
+      memcpy(sv_dif, dif[1], (7*neq+1)*sizeof(double));
+      sv_absh = absh; sv_abshlast = abshlast; sv_hinvGak = hinvGak; sv_rate = rate; sv_oldnrm = oldnrm;
+      sv_k = k; sv_klast = klast; sv_nconhk = nconhk; sv_done = done; sv_at_hmin = at_hmin;
+      sv_havrate = havrate; sv_next = next;
+    }
     /**class_test(stepstat[2] > 1e5, error_message,
            "Too many steps in evolver! Current stepsize:%g, in interval: [%g:%g]\n",
            absh,t0,tfinal);*/
@@ -569,6 +620,10 @@ int evolver_ndf15(
         dif[ii][j] += dif[ii][j+1];
       }
     }
+    if (step_hook != NULL)
+      class_call_except((*step_hook)(t,tnew,0,parameters_and_workspace_for_derivs,&redo,error_message),
+                        error_message,error_message,
+                        evolver_ndf15_free(buffer,&jac,&nj_ws,error_message));
     /** Output **/
     while ((next<tres)&&(tdir * (tnew - t_vec[next]) >= 0.0)){
       /* Do we need to write output? */
@@ -599,6 +654,24 @@ int evolver_ndf15(
       next++;
     }
     /** End of output **/
+    if (step_hook != NULL) {
+      redo = _FALSE_;
+      class_call_except((*step_hook)(t,tnew,1,parameters_and_workspace_for_derivs,&redo,error_message),
+                        error_message,error_message,
+                        evolver_ndf15_free(buffer,&jac,&nj_ws,error_message));
+      if (redo == _TRUE_) {
+        /* discard the step: restore the state at the beginning of the step and retry */
+        memcpy(dif[1], sv_dif, (7*neq+1)*sizeof(double));
+        absh = sv_absh; abshlast = sv_abshlast; hinvGak = sv_hinvGak; rate = sv_rate; oldnrm = sv_oldnrm;
+        k = sv_k; klast = sv_klast; nconhk = sv_nconhk; done = sv_done; at_hmin = sv_at_hmin;
+        havrate = sv_havrate; next = sv_next;
+        class_call_except(new_linearisation(&jac,hinvGak,neq,error_message),
+                          error_message,error_message,
+                          evolver_ndf15_free(buffer,&jac,&nj_ws,error_message));
+        stepstat[4] += 1;
+        continue;
+      }
+    }
     if (done==_TRUE_) {
       break;
     }

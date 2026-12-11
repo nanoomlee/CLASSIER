@@ -1,6 +1,7 @@
 /* ===================================================================== */
 /* This is CLASS, the Cosmic Linear Anisotropy Solving System            */
 /* Copyright (C) 2026  Julien Lesgourgues, Thomas Tram, Nils Schoeneberg */
+/* Modified in 2026 for CLASSIER v2 by Nanoom Lee, Marc Kamionkowski     */
 /*                                                                       */
 /*  This library is free software; you can redistribute it and/or        */
 /*  modify it under the terms of the GNU Lesser General Public           */
@@ -1707,12 +1708,26 @@ int input_read_parameters(struct file_content * pfc,
              errmsg,
              errmsg);
 
+  /** CLASSIER v2 default: with an IE on, the late-time approximations of CLASS that the IE replaces are off,
+      and the massive-neutrino momentum sampling and the integrator tolerance take the CLASSIER v2 values,
+      unless the input file sets them (has to be called after the general read, where the IE flags are read,
+      and before the species read, where tol_ncdm_synchronous is used) */
+  class_call(input_classier_defaults(pfc,ppr,ppt,errmsg),
+             errmsg,
+             errmsg);
+
   /** Read the parameters for each physical species (has to be called after the general read) */
   class_call(input_read_parameters_species(pfc,ppr,pba,pth,ppt,
                                            input_verbose,
                                            errmsg),
              errmsg,
              errmsg);
+
+  /** CLASSIER v2: the integral equations are implemented for flat space only (pba->K is set by the species read) */
+  class_test((pba->sgnK != 0) && ((ppt->has_photon_ie == _TRUE_) || (ppt->has_ur_ie == _TRUE_) || (ppt->has_ncdm_ie == _TRUE_)),
+             errmsg,
+             "the integral equations of CLASSIER v2 are implemented for flat space only (Omega_k = %g): set photon_ie = ur_ie = ncdm_ie = no to run CLASS v3.4.3",
+             pba->Omega0_k);
 
   /** Read parameters for exotic energy injection quantities */
   class_call(input_read_parameters_injection(pfc,ppr,pth,
@@ -1771,6 +1786,59 @@ int input_read_parameters(struct file_content * pfc,
 
   return _SUCCESS_;
 
+}
+
+
+/**
+ * CLASSIER v2 default settings of CLASS parameters (called after input_read_parameters_general,
+ * which reads the IE flags photon_ie, ur_ie, ncdm_ie, and before input_read_parameters_species,
+ * which uses tol_ncdm_synchronous).
+ *
+ * With an IE on, the CLASS parameters below take the CLASSIER v2 values unless the input file sets them:
+ * - photon_ie or ur_ie: radiation_streaming_approximation = 3 (none), since the SSAs replace it;
+ * - ur_ie: ur_fluid_approximation = 3 (none);
+ * - ncdm_ie: ncdm_fluid_approximation = 3 (none) and tol_ncdm_synchronous = 1e-4 (8 momentum bins);
+ * - any IE: tol_perturbations_integration = 1e-7.
+ * With photon_ie = ur_ie = ncdm_ie = no nothing is changed, and the code is CLASS v3.4.3.
+ * A value set in the input file is kept (an approximation that conflicts with an IE then stops the run
+ * in perturbations_init).
+ *
+ * @param pfc     Input: pointer to local structure
+ * @param ppr     Input/Output: pointer to precision structure
+ * @param ppt     Input: pointer to perturbation structure (IE flags)
+ * @param errmsg  Input: Error message
+ * @return the error status
+ */
+
+int input_classier_defaults(struct file_content * pfc,
+                            struct precision * ppr,
+                            struct perturbations * ppt,
+                            ErrorMsg errmsg){
+
+  FileArg string1;
+  int flag1;
+
+  if ((ppt->has_photon_ie == _FALSE_) && (ppt->has_ur_ie == _FALSE_) && (ppt->has_ncdm_ie == _FALSE_))
+    return _SUCCESS_;
+
+  if ((ppt->has_photon_ie == _TRUE_) || (ppt->has_ur_ie == _TRUE_)) {
+    class_call(parser_read_string(pfc,"radiation_streaming_approximation",&string1,&flag1,errmsg),errmsg,errmsg);
+    if (flag1 == _FALSE_) ppr->radiation_streaming_approximation = rsa_none;
+  }
+  if (ppt->has_ur_ie == _TRUE_) {
+    class_call(parser_read_string(pfc,"ur_fluid_approximation",&string1,&flag1,errmsg),errmsg,errmsg);
+    if (flag1 == _FALSE_) ppr->ur_fluid_approximation = ufa_none;
+  }
+  if (ppt->has_ncdm_ie == _TRUE_) {
+    class_call(parser_read_string(pfc,"ncdm_fluid_approximation",&string1,&flag1,errmsg),errmsg,errmsg);
+    if (flag1 == _FALSE_) ppr->ncdm_fluid_approximation = ncdmfa_none;
+    class_call(parser_read_string(pfc,"tol_ncdm_synchronous",&string1,&flag1,errmsg),errmsg,errmsg);
+    if (flag1 == _FALSE_) ppr->tol_ncdm_synchronous = 1.e-4;
+  }
+  class_call(parser_read_string(pfc,"tol_perturbations_integration",&string1,&flag1,errmsg),errmsg,errmsg);
+  if (flag1 == _FALSE_) ppr->tol_perturbations_integration = 1.e-7;
+
+  return _SUCCESS_;
 }
 
 
@@ -1991,6 +2059,13 @@ int input_read_parameters_general(struct file_content * pfc,
     /** 2) Perturbed recombination */
     /* Read */
     class_read_flag_or_deprecated("perturbed_recombination","perturbed recombination",ppt->has_perturbed_recombination);
+
+
+    /** 2c) integral equations (Kamionkowski 2021) replacing the scalar photon hierarchy after tight coupling */
+    class_read_flag("photon_ie",ppt->has_photon_ie);
+    /** 2d) integral equation for the massless-neutrino (ur) shear, replacing the ur hierarchy beyond theta_ur */
+    class_read_flag("ur_ie",ppt->has_ur_ie);
+    class_read_flag("ncdm_ie",ppt->has_ncdm_ie);
 
     /** 3) Modes */
     /* Read */
@@ -6025,6 +6100,11 @@ int input_default_params(struct background *pba,
 
   /** 2) Perturbed recombination */
   ppt->has_perturbed_recombination=_FALSE_;
+  /** 2c) photon integral equations */
+  /* CLASSIER v2: the three IEs are on by default [2026-11-30, was _FALSE_]; set photon_ie = ur_ie = ncdm_ie = no for CLASS v3.4.3 */
+  ppt->has_photon_ie=_TRUE_;
+  ppt->has_ur_ie=_TRUE_;
+  ppt->has_ncdm_ie=_TRUE_;
   /** 3) Modes */
   ppt->has_scalars=_TRUE_;
   ppt->has_vectors=_FALSE_;

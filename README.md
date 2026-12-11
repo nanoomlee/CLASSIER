@@ -1,3 +1,98 @@
+CLASSIER v2
+===========
+
+Authors: Nanoom Lee, Marc Kamionkowski
+
+CLASSIER v2 is CLASS v3.4.5 in which the Boltzmann hierarchies of photons,
+massless neutrinos and massive neutrinos are replaced by integral equations
+(IEs). Each IE is advanced in time together with the differential equations
+for the rest of the system (cold dark matter, baryons, metric perturbations).
+The kernels are approximated by sums of separable functions, so the cost of
+N time steps grows as N rather than N^2. At late times, small-scale
+approximations (SSAs) replace the IEs. For photons at large k, a
+quasi-steady-state approximation (QSA) is used. The method and its tests are
+described in the CLASSIER v2 paper [1].
+
+The interface of CLASS is unchanged. The code is compiled and run as CLASS
+(see below), and the Python wrapper classy is built and called as in CLASS.
+Build classy from this directory with `pip install .`. The command
+`pip install classy` fetches CLASS from PyPI, which does not contain the IEs.
+
+Like CLASS, CLASSIER v2 is distributed under the GNU LGPL v3 (see `COPYING`
+and `COPYING.LESSER`).
+The files `tools/photon_ie.c`, `tools/ncdm_ie.c`, `include/photon_ie.h`,
+`include/ncdm_ie.h` and `classier_v2.ini` are new. The CLASS files modified for
+CLASSIER v2 are `source/perturbations.c`, `source/input.c`,
+`tools/evolver_ndf15.c`, `include/perturbations.h`, `include/input.h`,
+`include/precisions.h`, `include/evolver_ndf15.h`, `Makefile` and the
+auto-generated classy wrapper (`python/classy/cclassy_auto.pxd`,
+`python/classy/classy_auto.pyx`).
+
+The previous version of CLASSIER [2, 3] remains available in this repository
+(see the tag `CLASSIER-v1`).
+The extension to decaying dark matter, CLASSIER-DDM [4], is on the branch
+`CLASSIER-DDM`. It is based on the previous version of CLASSIER.
+
+### Running CLASSIER v2
+
+    make class
+    ./class classier_v2.ini
+
+The IEs are on by default, so any CLASS input file runs CLASSIER v2 with its
+default settings. `classier_v2.ini` contains the model and outputs of the
+paper and lists every CLASSIER v2 setting with its default value.
+
+- `photon_ie`, `ur_ie`, `ncdm_ie` (yes/no) switch the three IEs on and off
+  independently. With all three set to `no`, the code is CLASS v3.4.5 with
+  its own defaults.
+- When an IE is on, the following CLASS parameters take new defaults, unless
+  they are set in the input file:
+  `radiation_streaming_approximation = 3` (photon or massless-neutrino IE),
+  `ur_fluid_approximation = 3` (massless-neutrino IE),
+  `ncdm_fluid_approximation = 3` and `tol_ncdm_synchronous = 1.e-4`
+  (massive-neutrino IE), and `tol_perturbations_integration = 1.e-7` (any IE).
+  The late-time approximations of CLASS must stay off, because the SSAs replace
+  them. If an input or precision file switches one of them on, the code stops
+  with a message.
+- The IE parameters (SSA switch times, node spacing, QSA, ...) are listed in
+  `classier_v2.ini` and described in `include/precisions.h` and in the
+  appendix of the paper.
+
+### Scope
+
+- Scalar modes, in the synchronous and Newtonian gauges. The IEs replace the
+  scalar hierarchies only.
+- Flat space only. With Omega_k != 0 the code stops unless the three IEs are
+  switched off.
+- With the photon IE: `hierarchy = optimal` (the CLASS default), no
+  photon-dark matter interactions.
+- With the massless-neutrino IE: standard free-streaming ur
+  (`ceff2_ur = cvis2_ur = 1/3`), no interacting dark radiation.
+- For these unsupported cases the code stops with a message that names the
+  setting to change.
+
+### Citing CLASSIER v2
+
+Please cite the CLASSIER papers [1-3] together with the CLASS paper(s) named
+under "Using the code" below.
+If you use CLASSIER-DDM, please also cite [4].
+
+### References
+
+[1] CLASSIER v2: N. Lee and M. Kamionkowski, "Cosmological perturbations
+    with integral equations: an efficient method for photons, massless
+    neutrinos and massive neutrinos", arXiv:XXXX.XXXXX.
+
+[2] CLASSIER: N. Lee, J. L. Bernal, S. Günther, L. Ji and M. Kamionkowski,
+    Phys. Rev. D 112, 043529 (2025), arXiv:2506.01956.
+
+[3] Small-scale approximation: N. Lee, Y. Ali-Haïmoud and M. Kamionkowski,
+    Phys. Rev. D 113, 043525 (2026), arXiv:2510.20821.
+
+[4] CLASSIER-DDM: N. Lee, A. Bencke, M. Kamionkowski and J. L. Bernal,
+    Phys. Rev. D 114, 103519 (2026), arXiv:2607.24910.
+
+
 # CLASS: Cosmic Linear Anisotropy Solving System
 
 Authors: Julien Lesgourgues, Thomas Tram, Nils Schoeneberg
